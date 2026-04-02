@@ -642,7 +642,9 @@ func (fs *FileSystemStorage) GetBlobURL(uid, blobid string, write bool) (docurl 
 // LoadBlob Opens a blob by id
 func (fs *FileSystemStorage) LoadBlob(uid, blobid string) (reader io.ReadCloser, gen int64, size int64, hash string, err error) {
 	generation := int64(0)
-	blobPath := path.Join(fs.getUserBlobPath(uid), common.Sanitize(blobid))
+	uid = common.SanitizeUid(uid)
+	blobid = common.Sanitize(blobid)
+	blobPath := path.Join(fs.getUserBlobPath(uid), blobid)
 	log.Debugln("Fullpath:", blobPath)
 	if blobid == rootBlob {
 		historyPath := path.Join(fs.getUserBlobPath(uid), historyFile)
@@ -687,6 +689,8 @@ func (fs *FileSystemStorage) LoadBlob(uid, blobid string) (reader io.ReadCloser,
 // StoreBlob stores a document
 func (fs *FileSystemStorage) StoreBlob(uid, id string, stream io.Reader, lastGen int64) (generation int64, err error) {
 	generation = 1
+	uid = common.SanitizeUid(uid)
+	id = common.Sanitize(id)
 
 	reader := stream
 	if id == rootBlob {
@@ -705,7 +709,7 @@ func (fs *FileSystemStorage) StoreBlob(uid, id string, stream io.Reader, lastGen
 			currentGen = generationFromFileSize(fi.Size())
 		}
 
-		blobPath := path.Join(fs.getUserBlobPath(uid), common.Sanitize(id))
+		blobPath := path.Join(fs.getUserBlobPath(uid), id)
 		_, blobErr := os.Stat(blobPath)
 		rootExists := blobErr == nil
 
@@ -740,7 +744,7 @@ func (fs *FileSystemStorage) StoreBlob(uid, id string, stream io.Reader, lastGen
 		generation = generationFromFileSize(size)
 	}
 
-	blobPath := path.Join(fs.getUserBlobPath(uid), common.Sanitize(id))
+	blobPath := path.Join(fs.getUserBlobPath(uid), id)
 	log.Info("Write: ", blobPath)
 	file, err := os.Create(blobPath)
 	if err != nil {
