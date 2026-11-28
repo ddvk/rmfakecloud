@@ -85,7 +85,7 @@ func (app *App) newDevice(c *gin.Context) {
 	}
 
 	code := strings.ToLower(tokenRequest.Code)
-	log.Info("Got code ", code)
+	log.Infof("Got pairing request from %s (%s)", tokenRequest.DeviceDesc, tokenRequest.DeviceID)
 
 	uid, err := app.codeConnector.ConsumeCode(code)
 	if err != nil {
@@ -93,7 +93,7 @@ func (app *App) newDevice(c *gin.Context) {
 		c.AbortWithStatus(http.StatusBadRequest)
 		return
 	}
-	log.Info("Request: ", tokenRequest, "Token for:", uid)
+	log.Infof("Paired device %s (%s) for: %s", tokenRequest.DeviceDesc, tokenRequest.DeviceID, uid)
 
 	// generate the JWT token
 	claims := &DeviceClaims{

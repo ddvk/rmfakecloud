@@ -79,7 +79,7 @@ func (app *App) parseToken(token string) (*StorageClaim, error) {
 
 func (app *App) uploadDocument(c *gin.Context) {
 	strToken := c.Param(tokenParam)
-	log.Debug("[storage] uploading with token:", strToken)
+	log.Debug("[storage] uploading with token: ***")
 	token, err := app.parseToken(strToken)
 
 	if err != nil {
