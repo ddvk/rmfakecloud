@@ -179,6 +179,61 @@ func (rm *RoomManager) WaitForMessages(roomID string, after int, timeout time.Du
 	}
 }
 
+// WaitForOffer waits until the device has sent its WebRTC offer (the first message is not always the offer),
+// then until its ICE candidates stop arriving, so the web viewer gets the offer and the candidates in one reply
+func (rm *RoomManager) WaitForOffer(roomID string, after int, timeout time.Duration) []Message {
+	rm.mu.RLock()
+	room, exists := rm.rooms[roomID]
+	rm.mu.RUnlock()
+	if !exists {
+		return nil
+	}
+
+	deadline := time.After(timeout)
+	for !hasOffer(rm.GetMessages(roomID, after)) {
+		select {
+		case <-room.notify:
+		case <-deadline:
+			return nil
+		}
+	}
+	// settle: return once no new message came for 300 ms, at most 3 s after the offer
+	settle := time.After(3 * time.Second)
+	for {
+		select {
+		case <-room.notify:
+		case <-time.After(300 * time.Millisecond):
+			return rm.GetMessages(roomID, after)
+		case <-settle:
+			return rm.GetMessages(roomID, after)
+		}
+	}
+}
+
+func hasOffer(msgs []Message) bool {
+	for _, m := range msgs {
+		var p struct {
+			Type    string          `json:"type"`
+			Payload json.RawMessage `json:"payload"`
+		}
+		if json.Unmarshal(m.Payload, &p) != nil {
+			continue
+		}
+		if p.Type == "webtrc" && len(p.Payload) > 0 {
+			var inner struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(p.Payload, &inner) == nil {
+				p.Type = inner.Type
+			}
+		}
+		if p.Type == "offer" {
+			return true
+		}
+	}
+	return false
+}
+
 func (rm *RoomManager) GetMessages(roomID string, after int) []Message {
 	rm.mu.RLock()
 	defer rm.mu.RUnlock()

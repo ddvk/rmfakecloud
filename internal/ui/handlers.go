@@ -837,7 +837,7 @@ func (app *ReactAppWrapper) screenshareGetOffer(c *gin.Context) {
 		}
 	}
 
-	msgs := app.roomManager.WaitForMessages(roomID, 1, 30*time.Second)
+	msgs := app.roomManager.WaitForOffer(roomID, 1, 30*time.Second)
 	if msgs == nil {
 		c.JSON(http.StatusGatewayTimeout, gin.H{"error": "timeout waiting for offer"})
 		return
