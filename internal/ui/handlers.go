@@ -837,7 +837,7 @@ func (app *ReactAppWrapper) screenshareGetOffer(c *gin.Context) {
 		}
 	}
 
-	msgs := app.roomManager.WaitForOffer(roomID, 1, 30*time.Second)
+	msgs := app.roomManager.WaitForOffer(c.Request.Context(), roomID, 1, 30*time.Second)
 	if msgs == nil {
 		c.JSON(http.StatusGatewayTimeout, gin.H{"error": "timeout waiting for offer"})
 		return
@@ -869,10 +869,12 @@ func (app *ReactAppWrapper) screenshareSendAnswer(c *gin.Context) {
 		return
 	}
 
+	inner := map[string]interface{}{}
+	if err := json.Unmarshal(msg.Payload, &inner); err != nil || inner == nil {
+		badReq(c, "invalid payload")
+		return
+	}
 	app.roomManager.AddDirect(roomID, clientID, msg.TargetClientID, msg.Payload)
-
-	var inner map[string]interface{}
-	json.Unmarshal(msg.Payload, &inner)
 	inner["sourceDeviceID"] = clientID
 	app.h.NotifyScreenshare(uid, clientID, inner)
 

@@ -183,7 +183,7 @@ func (h *Hub) send(n notification) {
 			select {
 			case c.notifications <- msg:
 			case <-c.done:
-				return
+				continue
 			default:
 				log.Warn("dropping notification")
 			}

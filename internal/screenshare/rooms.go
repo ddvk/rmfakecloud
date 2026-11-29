@@ -1,6 +1,7 @@
 package screenshare
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"time"
@@ -202,7 +203,7 @@ func (rm *RoomManager) WaitForMessages(roomID string, after int, timeout time.Du
 
 // WaitForOffer waits until the device has sent its WebRTC offer (the first message is not always the offer),
 // then until its ICE candidates stop arriving, so the web viewer gets the offer and the candidates in one reply
-func (rm *RoomManager) WaitForOffer(roomID string, after int, timeout time.Duration) []Message {
+func (rm *RoomManager) WaitForOffer(ctx context.Context, roomID string, after int, timeout time.Duration) []Message {
 	rm.mu.RLock()
 	room, exists := rm.rooms[roomID]
 	rm.mu.RUnlock()
@@ -211,9 +212,13 @@ func (rm *RoomManager) WaitForOffer(roomID string, after int, timeout time.Durat
 	}
 
 	deadline := time.After(timeout)
+	// room.notify is one token shared by every waiter, so also re-poll: a wake-up taken by another waiter is not lost
 	for !hasOffer(rm.GetMessages(roomID, after)) {
 		select {
 		case <-room.notify:
+		case <-time.After(250 * time.Millisecond):
+		case <-ctx.Done():
+			return nil
 		case <-deadline:
 			return nil
 		}
@@ -227,6 +232,8 @@ func (rm *RoomManager) WaitForOffer(roomID string, after int, timeout time.Durat
 			return rm.GetMessages(roomID, after)
 		case <-settle:
 			return rm.GetMessages(roomID, after)
+		case <-ctx.Done():
+			return nil
 		}
 	}
 }
