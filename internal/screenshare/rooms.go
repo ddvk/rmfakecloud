@@ -63,6 +63,27 @@ func (rm *RoomManager) expireLoop() {
 	}
 }
 
+// RestoreRoom re-creates a room the server no longer knows (rooms live in memory, so a restart drops them while
+// the device keeps sending keepalives for its room). Returns false when the room already exists.
+func (rm *RoomManager) RestoreRoom(roomID, userID, deviceID string) bool {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	if _, exists := rm.rooms[roomID]; exists {
+		return false
+	}
+	now := time.Now().UTC()
+	rm.rooms[roomID] = &Room{
+		RoomID:       roomID,
+		CreatedAt:    now,
+		lastActivity: now,
+		participants: map[string]*RoomClient{deviceID: {ClientID: deviceID, UserID: userID, IsOwner: true}},
+		ownerUserID:  userID,
+		notify:       make(chan struct{}, 1),
+	}
+	log.Infof("Screenshare: restored room=%s user=%s device=%s (keepalive for an unknown room)", roomID, userID, deviceID)
+	return true
+}
+
 func (rm *RoomManager) Keepalive(roomID string) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
