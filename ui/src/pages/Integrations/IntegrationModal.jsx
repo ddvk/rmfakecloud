@@ -97,6 +97,7 @@ export default function IntegrationModal(params) {
               <option value="webdav">WebDAV</option>
               <option value="ftp">FTP</option>
               <option value="dropbox">Dropbox</option>
+              <option value="google">Google</option>
               <option value="webhook">Messaging webhook</option>
               <option value="ics">ICS Calendar</option>
             </Form.Control>
@@ -183,7 +184,7 @@ export default function IntegrationModal(params) {
               </>
             )}
 
-            {integrationForm.provider === "dropbox" && (
+            {(integrationForm.provider === "dropbox" || integrationForm.provider === "google") && (
               <>
                 <Form.Label>Access Token</Form.Label>
                 <Form.Control
