@@ -22,6 +22,9 @@ const (
 	PasscodeResetApprovedEvent NotificationType = "PasscodeResetApproved"
 
 	ScreenshareMessageEvent NotificationType = "ScreenshareMessage"
+
+	// ScreenshareRoomCreatedEvent tells the desktop apps that a device opened a screen share room
+	ScreenshareRoomCreatedEvent NotificationType = "ScreenshareRoomCreated"
 )
 
 // BlobStorageRequest else

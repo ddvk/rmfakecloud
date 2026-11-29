@@ -1220,6 +1220,7 @@ func (app *App) screenshareCreateRoom(c *gin.Context) {
 	deviceID := c.GetString(deviceIDKey)
 
 	room := app.roomManager.CreateRoom(uid, deviceID)
+	app.hub.NotifyScreenshareRoomCreated(uid, deviceID, room.RoomID)
 
 	c.JSON(http.StatusCreated, gin.H{
 		"roomId":     room.RoomID,
