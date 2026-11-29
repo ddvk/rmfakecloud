@@ -39,7 +39,8 @@ type App struct {
 	docStorer     storage.DocumentStorer
 	userStorer    storage.UserStorer
 	metaStorer    storage.MetadataStorer
-	blobStorer    storage.BlobStorage
+	rootStorer    storage.RootStorer
+	blobStorer    *storage.BlobStorer
 	hub           *hub.Hub
 	passcodeStore passcodestore.Store
 	codeConnector CodeConnector
@@ -116,7 +117,6 @@ func (app *App) Stop() {
 	}
 }
 
-
 // NewApp constructs an app
 func NewApp(cfg *config.Config) App {
 	debugMode := log.GetLevel() >= log.DebugLevel
@@ -159,13 +159,16 @@ func NewApp(cfg *config.Config) App {
 		router.Use(requestLoggerMiddleware())
 	}
 
+	blobStorer := storage.NewBlobStorer(fsStorage, fsStorage)
+
 	app := App{
 		router:        router,
 		cfg:           cfg,
 		docStorer:     fsStorage,
 		userStorer:    fsStorage,
 		metaStorer:    fsStorage,
-		blobStorer:    fsStorage,
+		rootStorer:    fsStorage,
+		blobStorer:    blobStorer,
 		hub:           ntfHub,
 		passcodeStore: pcStore,
 		codeConnector: codeConnector,
@@ -180,10 +183,10 @@ func NewApp(cfg *config.Config) App {
 
 	app.registerRoutes(router)
 
-	uiApp := ui.New(cfg, fsStorage, codeConnector, ntfHub, pcStore, fsStorage, fsStorage, roomMgr, app.mqttBroker)
+	uiApp := ui.New(cfg, fsStorage, codeConnector, ntfHub, pcStore, fsStorage, blobStorer, roomMgr, app.mqttBroker)
 	uiApp.RegisterRoutes(router)
 
-	storageapp := fs.NewApp(cfg, fsStorage)
+	storageapp := storage.NewApp(cfg, fsStorage, fsStorage, fsStorage, fsStorage)
 	storageapp.RegisterRoutes(router)
 
 	return app

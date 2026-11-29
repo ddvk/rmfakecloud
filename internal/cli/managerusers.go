@@ -48,7 +48,7 @@ func (cli *Cli) SetUser(args []string) {
 			if err != nil {
 				log.Fatal(err)
 			}
-			log.Info("new password:", *pass)
+			fmt.Println("Generated password:", *pass)
 		}
 		usr, err = model.NewUser(*username, *pass)
 		if err != nil {

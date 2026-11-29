@@ -26,7 +26,7 @@ import (
 	"github.com/ddvk/rmfakecloud/internal/messages"
 	mqttmod "github.com/ddvk/rmfakecloud/internal/mqtt"
 	"github.com/ddvk/rmfakecloud/internal/storage"
-	"github.com/ddvk/rmfakecloud/internal/storage/fs"
+	"github.com/ddvk/rmfakecloud/internal/storage/models"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/gorilla/websocket"
@@ -85,7 +85,7 @@ func (app *App) newDevice(c *gin.Context) {
 	}
 
 	code := strings.ToLower(tokenRequest.Code)
-	log.Info("Got code ", code)
+	log.Infof("Got pairing request from %s (%s)", tokenRequest.DeviceDesc, tokenRequest.DeviceID)
 
 	uid, err := app.codeConnector.ConsumeCode(code)
 	if err != nil {
@@ -93,7 +93,7 @@ func (app *App) newDevice(c *gin.Context) {
 		c.AbortWithStatus(http.StatusBadRequest)
 		return
 	}
-	log.Info("Request: ", tokenRequest, "Token for:", uid)
+	log.Infof("Paired device %s (%s) for: %s", tokenRequest.DeviceDesc, tokenRequest.DeviceID, uid)
 
 	// generate the JWT token
 	claims := &DeviceClaims{
@@ -224,18 +224,16 @@ type metapayload struct {
 }
 
 func userID(c *gin.Context) string {
-	//TODO: suppress the warning
-	//codeql[go/path-injection]
-	return c.GetString(userIDKey)
+	return common.SanitizeUid(c.GetString(userIDKey))
 }
 
 func extFromContentType(contentType string) (string, error) {
 	switch contentType {
 
 	case "application/epub+zip":
-		return storage.EpubFileExt, nil
+		return models.EpubFileExt, nil
 	case "application/pdf":
-		return storage.PdfFileExt, nil
+		return models.PdfFileExt, nil
 	}
 	return "", fmt.Errorf("unsupported content type %s", contentType)
 }
@@ -750,8 +748,8 @@ func (app *App) syncUpdateRootV3(c *gin.Context) {
 	}
 
 	uid := userID(c)
-	newgeneration, err := app.blobStorer.StoreBlob(uid, RootHash, bytes.NewBufferString(rootv3.Hash), rootv3.Generation)
-	if err == fs.ErrorWrongGeneration {
+	newgeneration, err := app.rootStorer.UpdateRoot(uid, bytes.NewBufferString(rootv3.Hash), rootv3.Generation)
+	if err == storage.ErrorWrongGeneration {
 		c.AbortWithStatus(http.StatusPreconditionFailed)
 		return
 	}
@@ -800,8 +798,8 @@ func crcJSON(c *gin.Context, status int, msg any) {
 
 func (app *App) syncGetRootV3(c *gin.Context) {
 	uid := userID(c)
-	reader, generation, _, _, err := app.blobStorer.LoadBlob(uid, RootHash)
-	if err == fs.ErrorNotFound {
+	roothash, generation, err := app.rootStorer.GetRootIndex(uid)
+	if err == storage.ErrorNotFound {
 		log.Warn("No root file found, assuming this is a new account")
 		c.JSON(http.StatusNotFound, gin.H{"message": "root not found"})
 		return
@@ -813,23 +811,16 @@ func (app *App) syncGetRootV3(c *gin.Context) {
 		return
 	}
 
-	roothash, err := io.ReadAll(reader)
-	if err != nil {
-		log.Error(err)
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-
 	c.JSON(http.StatusOK, messages.SyncRootV3Response{
 		Generation: generation,
-		Hash:       string(roothash),
+		Hash:       roothash,
 	})
 }
 
 func (app *App) syncGetRootV4(c *gin.Context) {
 	uid := userID(c)
-	reader, generation, _, _, err := app.blobStorer.LoadBlob(uid, RootHash)
-	if err == fs.ErrorNotFound {
+	roothash, generation, err := app.rootStorer.GetRootIndex(uid)
+	if err == storage.ErrorNotFound {
 		log.Warn("No root file found, assuming this is a new account")
 		crcJSON(c, http.StatusOK, messages.SyncRootV4Response{
 			SchemaVersion: SchemaVersion,
@@ -843,12 +834,6 @@ func (app *App) syncGetRootV4(c *gin.Context) {
 		return
 	}
 
-	roothash, err := io.ReadAll(reader)
-	if err != nil {
-		log.Error(err)
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
 	crcJSON(c, http.StatusOK, messages.SyncRootV4Response{
 		Generation:    generation,
 		Hash:          string(roothash),
@@ -868,8 +853,11 @@ func (app *App) checkFilesPresence(c *gin.Context) {
 	mfs := messages.MissingFiles{}
 
 	for _, fileid := range req.Files {
-		_, _, err := app.blobStorer.GetBlobURL(uid, fileid, false)
+		exists, err := app.blobStorer.BlobExists(uid, fileid)
 		if err != nil {
+			log.Warnf("error checking blob existence for %s: %v", fileid, err)
+			mfs.MissingFiles = append(mfs.MissingFiles, fileid)
+		} else if !exists {
 			mfs.MissingFiles = append(mfs.MissingFiles, fileid)
 		}
 	}
@@ -889,8 +877,8 @@ func (app *App) blobStorageRead(c *gin.Context) {
 	uid := userID(c)
 	blobID := common.ParamS(fileKey, c)
 
-	reader, _, size, hash, err := app.blobStorer.LoadBlob(uid, blobID)
-	if err == fs.ErrorNotFound {
+	reader, size, hash, err := app.blobStorer.LoadBlob(uid, blobID)
+	if err == storage.ErrorNotFound {
 		log.Warn(err)
 		c.AbortWithStatus(http.StatusNotFound)
 		return
@@ -914,7 +902,7 @@ func (app *App) blobStorageWrite(c *gin.Context) {
 	hash := c.GetHeader(common.GCPHashHeader)
 	log.Debugf("TODO: check/save etc. write file '%s', hash '%s'", fileName, hash)
 
-	_, err := app.blobStorer.StoreBlob(uid, blobID, c.Request.Body, 0)
+	err := app.blobStorer.StoreBlob(uid, blobID, fileName, hash, c.Request.Body)
 	if err != nil {
 		log.Error(err)
 		c.AbortWithStatus(http.StatusInternalServerError)
