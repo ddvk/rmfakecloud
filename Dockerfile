@@ -1,8 +1,8 @@
 ARG VERSION=0.0.0
-FROM --platform=$BUILDPLATFORM node:lts AS uibuilder
+FROM --platform=$BUILDPLATFORM node:26 AS uibuilder
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable pnpm && corepack install -g pnpm@latest-9
+RUN npm install -g corepack@latest && corepack enable pnpm && corepack install -g pnpm@latest-9
 
 WORKDIR /src
 #COPY ui/package.json ui/pnpm-lock.yaml /src
