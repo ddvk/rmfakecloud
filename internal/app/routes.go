@@ -75,6 +75,13 @@ func (app *App) registerRoutes(router *gin.Engine) {
 		c.Status(http.StatusOK)
 	})
 
+	// device management (enterprise MDM). Unmanaged devices have no instructions: the tablet's mdm-agent takes 204 as
+	// "nothing to do", while the UI's HTML fallback made it log a parse error and retry every 10 s.
+	noInstruction := func(c *gin.Context) { c.Status(http.StatusNoContent) }
+	router.GET("/mdm/devices/v0/instruction", noInstruction)
+	router.GET("/mdm/v1/instruction", noInstruction)
+	router.POST("/mdm/v1/instruction/status", noInstruction)
+
 	router.POST("/analytics/v2/events", app.analyticsReport)
 	//some telemetry stuff from ping.
 	router.POST("/v1/reports", app.nullReport)
