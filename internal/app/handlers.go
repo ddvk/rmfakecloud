@@ -28,6 +28,7 @@ import (
 	"github.com/ddvk/rmfakecloud/internal/storage"
 	"github.com/ddvk/rmfakecloud/internal/storage/fs"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/gorilla/websocket"
 	log "github.com/sirupsen/logrus"
@@ -1220,6 +1221,7 @@ func (app *App) screenshareCreateRoom(c *gin.Context) {
 	deviceID := c.GetString(deviceIDKey)
 
 	room := app.roomManager.CreateRoom(uid, deviceID)
+	app.hub.NotifyScreenshareRoomCreated(uid, deviceID, room.RoomID)
 
 	c.JSON(http.StatusCreated, gin.H{
 		"roomId":     room.RoomID,
@@ -1250,7 +1252,13 @@ func (app *App) screenshareJoinActive(c *gin.Context) {
 }
 
 func (app *App) screenshareKeepalive(c *gin.Context) {
-	app.roomManager.Keepalive(c.Param("roomId"))
+	roomID := c.Param("roomId")
+	deviceID := c.GetString(deviceIDKey)
+	if _, err := uuid.Parse(roomID); err == nil && deviceID != "" &&
+		app.roomManager.RestoreRoom(roomID, userID(c), deviceID) {
+		app.hub.NotifyScreenshareRoomCreated(userID(c), deviceID, roomID)
+	}
+	app.roomManager.Keepalive(roomID)
 	c.Status(http.StatusOK)
 }
 

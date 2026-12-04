@@ -1,6 +1,7 @@
 package screenshare
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"time"
@@ -61,6 +62,27 @@ func (rm *RoomManager) expireLoop() {
 		}
 		rm.mu.Unlock()
 	}
+}
+
+// RestoreRoom re-creates a room the server no longer knows (rooms live in memory, so a restart drops them while
+// the device keeps sending keepalives for its room). Returns false when the room already exists.
+func (rm *RoomManager) RestoreRoom(roomID, userID, deviceID string) bool {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	if _, exists := rm.rooms[roomID]; exists {
+		return false
+	}
+	now := time.Now().UTC()
+	rm.rooms[roomID] = &Room{
+		RoomID:       roomID,
+		CreatedAt:    now,
+		lastActivity: now,
+		participants: map[string]*RoomClient{deviceID: {ClientID: deviceID, UserID: userID, IsOwner: true}},
+		ownerUserID:  userID,
+		notify:       make(chan struct{}, 1),
+	}
+	log.Infof("Screenshare: restored room=%s user=%s device=%s (keepalive for an unknown room)", roomID, userID, deviceID)
+	return true
 }
 
 func (rm *RoomManager) Keepalive(roomID string) {
@@ -177,6 +199,67 @@ func (rm *RoomManager) WaitForMessages(roomID string, after int, timeout time.Du
 			return nil
 		}
 	}
+}
+
+// WaitForOffer waits until the device has sent its WebRTC offer (the first message is not always the offer),
+// then until its ICE candidates stop arriving, so the web viewer gets the offer and the candidates in one reply
+func (rm *RoomManager) WaitForOffer(ctx context.Context, roomID string, after int, timeout time.Duration) []Message {
+	rm.mu.RLock()
+	room, exists := rm.rooms[roomID]
+	rm.mu.RUnlock()
+	if !exists {
+		return nil
+	}
+
+	deadline := time.After(timeout)
+	// room.notify is one token shared by every waiter, so also re-poll: a wake-up taken by another waiter is not lost
+	for !hasOffer(rm.GetMessages(roomID, after)) {
+		select {
+		case <-room.notify:
+		case <-time.After(250 * time.Millisecond):
+		case <-ctx.Done():
+			return nil
+		case <-deadline:
+			return nil
+		}
+	}
+	// settle: return once no new message came for 300 ms, at most 3 s after the offer
+	settle := time.After(3 * time.Second)
+	for {
+		select {
+		case <-room.notify:
+		case <-time.After(300 * time.Millisecond):
+			return rm.GetMessages(roomID, after)
+		case <-settle:
+			return rm.GetMessages(roomID, after)
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+func hasOffer(msgs []Message) bool {
+	for _, m := range msgs {
+		var p struct {
+			Type    string          `json:"type"`
+			Payload json.RawMessage `json:"payload"`
+		}
+		if json.Unmarshal(m.Payload, &p) != nil {
+			continue
+		}
+		if p.Type == "webtrc" && len(p.Payload) > 0 {
+			var inner struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(p.Payload, &inner) == nil {
+				p.Type = inner.Type
+			}
+		}
+		if p.Type == "offer" {
+			return true
+		}
+	}
+	return false
 }
 
 func (rm *RoomManager) GetMessages(roomID string, after int) []Message {

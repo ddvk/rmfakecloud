@@ -125,6 +125,16 @@ func (h *Hub) NotifyScreenshare(uid, fromClientID string, payload interface{}) {
 // NotifyScreenshareTo sends a screenshare signaling message to one device of the user,
 // or to all of them except the sender when toClientID is empty
 func (h *Hub) NotifyScreenshareTo(uid, fromClientID, toClientID string, payload interface{}) {
+	h.notifyScreenshare(messages.ScreenshareMessageEvent, uid, fromClientID, toClientID, payload)
+}
+
+// NotifyScreenshareRoomCreated tells the user's other devices that a room is open, so a desktop
+// app that is already running joins it (it calls join-active only at start)
+func (h *Hub) NotifyScreenshareRoomCreated(uid, fromClientID, roomID string) {
+	h.notifyScreenshare(messages.ScreenshareRoomCreatedEvent, uid, fromClientID, "", map[string]string{"roomId": roomID})
+}
+
+func (h *Hub) notifyScreenshare(event messages.NotificationType, uid, fromClientID, toClientID string, payload interface{}) {
 	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
 		log.Errorf("hub: failed to marshal screenshare payload: %v", err)
@@ -142,7 +152,7 @@ func (h *Hub) NotifyScreenshareTo(uid, fromClientID, toClientID string, payload 
 			MessageID3: messageID,
 			Attributes: messages.Attributes{
 				Auth0UserID:    uid,
-				Event:          messages.ScreenshareMessageEvent,
+				Event:          event,
 				SourceDeviceID: fromClientID,
 			},
 			PublishTime:  timeStamp,
@@ -173,7 +183,7 @@ func (h *Hub) send(n notification) {
 			select {
 			case c.notifications <- msg:
 			case <-c.done:
-				return
+				continue
 			default:
 				log.Warn("dropping notification")
 			}
