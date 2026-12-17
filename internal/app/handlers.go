@@ -150,7 +150,7 @@ func (app *App) newUserToken(c *gin.Context) {
 
 	scopes := []string{"intgr", "screenshare", "docedit"}
 
-	if app.cfg.HWRApplicationKey != "" && app.cfg.HWRHmac != "" {
+	if app.hwrClient.Configured() {
 		scopes = append(scopes, "hwcmail:-1", "hwc")
 	}
 
@@ -165,8 +165,13 @@ func (app *App) newUserToken(c *gin.Context) {
 		scopes = append(scopes, syncDefault)
 	}
 
-	if len(user.AdditionalScopes) > 0 {
-		scopes = append(scopes, user.AdditionalScopes...)
+	if user.HandwritingSearch && app.search.Available(user) {
+		scopes = append(scopes, "hws")
+	}
+	for _, scope := range strings.Fields(strings.Join(user.AdditionalScopes, " ")) {
+		if scope != "hws" {
+			scopes = append(scopes, scope)
+		}
 	}
 
 	scopesStr := strings.Join(scopes, " ")

@@ -690,6 +690,12 @@ func (fs *FileSystemStorage) StoreBlob(uid, id string, stream io.Reader, lastGen
 
 	reader := stream
 	if id == rootBlob {
+		// Notify once for all root writers, after the file and history lock close.
+		defer func() {
+			if err == nil && fs.OnRootChanged != nil {
+				fs.OnRootChanged(uid)
+			}
+		}()
 		historyPath := path.Join(fs.getUserBlobPath(uid), historyFile)
 		var lock fslock.Handle
 		lock, err = fslock.Lock(historyPath)
@@ -746,10 +752,9 @@ func (fs *FileSystemStorage) StoreBlob(uid, id string, stream io.Reader, lastGen
 	if err != nil {
 		return
 	}
-	defer file.Close()
 	_, err = io.Copy(file, reader)
-	if err != nil {
-		return
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
 	}
 
 	return

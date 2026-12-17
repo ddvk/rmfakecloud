@@ -1,6 +1,6 @@
 module github.com/ddvk/rmfakecloud
 
-go 1.23.3
+go 1.24.0
 
 toolchain go1.24.1
 
@@ -8,6 +8,7 @@ require (
 	github.com/apognu/gocal v0.9.1
 	github.com/danjacques/gofslock v0.0.0-20240212154529-d899e02bfe22
 	github.com/dropbox/dropbox-sdk-go-unofficial/v6 v6.0.5
+	github.com/ghchinoy/go-rmscene v0.0.0-20261129194524-041d102381e3
 	github.com/gin-gonic/gin v1.9.1
 	github.com/golang-jwt/jwt/v4 v4.5.2
 	github.com/google/uuid v1.6.0

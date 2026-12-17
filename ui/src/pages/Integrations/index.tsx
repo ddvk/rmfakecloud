@@ -1,7 +1,7 @@
 import React, {useState} from "react";
 import useFetch from "../../hooks/useFetch";
 import Spinner from "../../components/Spinner";
-import {Alert, Button, Card, Container, Modal, Table} from "react-bootstrap";
+import {Alert, Button, Card, Container, Form, Modal, Table} from "react-bootstrap";
 import IntegrationModal from "./IntegrationModal";
 import NewIntegrationModal from "./NewIntegrationModal";
 import apiService from "../../services/api.service";
@@ -10,6 +10,43 @@ const integrationListUrl = "integrations";
 
 const NewIntegration = 1;
 const UpdateIntegration = 2;
+
+const HandwritingSearch = () => {
+  const [revision, setRevision] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const {data, loading, error} = useFetch("handwriting-search", revision);
+
+  async function toggle(enabled: boolean) {
+    setSaving(true);
+    try {
+      await apiService.setHandwritingSearch(enabled);
+      setRevision(current => current + 1);
+    } catch (err) {
+      toast.error(`Could not save handwriting search: ${err}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) return <Spinner />;
+  if (error) return <Alert variant="danger">Could not load handwriting search settings.</Alert>;
+  return (
+    <Card className="mt-3">
+      <Card.Body>
+        <Form.Check type="switch" id="handwriting-search" label="Handwriting search (experimental)"
+          checked={data.enabled} disabled={saving || (!data.available && !data.enabled)}
+          onChange={event => toggle(event.target.checked)} />
+        <Form.Text>
+          Sends notebook handwriting to <strong>{data.host}</strong> for recognition.
+          Existing notebooks and future edits count toward your recognition quota.
+          {" "}{data.available ? "The tablet picks up changes after token refresh." :
+            "Requires Sync 1.5 and configured handwriting recognition."}
+        </Form.Text>
+      </Card.Body>
+    </Card>
+  );
+};
+
 const Integrations = () => {
   const [index, setIndex] = useState(0);
   const { data: integrationList, error, loading } = useFetch(`${integrationListUrl}`, index);
@@ -46,7 +83,7 @@ const Integrations = () => {
     );
   }
 
-  const newIntegration = e => {
+  const newIntegration = () => {
     setState({
       showModal: NewIntegration,
       modalIntegration: null
@@ -87,12 +124,12 @@ const Integrations = () => {
             </tr>
           </thead>
           <tbody>
-            {!integrationList.length && (
+            {!integrationList?.length && (
               <tr>
                 <td colSpan={5} className="text-center">No integration</td>
               </tr>
             )}
-            {integrationList.map((i, index) => (
+            {integrationList?.map((i, index) => (
               <tr key={i.ID} onClick={() => openModal(index)} style={{ cursor: "pointer" }}>
                 <td>{index}</td>
                 <td>{i.ID}</td>
@@ -110,6 +147,7 @@ const Integrations = () => {
           <NewIntegrationModal onSave={onSave} onClose={closeModal} />
         </Modal>
       </Card>
+      <HandwritingSearch />
     </Container>
   );
 };

@@ -154,7 +154,7 @@ func (d *HashDoc) readMetadata(fileEntry string, r RemoteStorage) error {
 	}
 	err = json.Unmarshal(content, &metadata)
 	if err != nil {
-		log.Printf("cannot read metadata %s %v", fileEntry, err)
+		return err
 	}
 	log.Println("name from metadata: ", metadata.DocumentName)
 	d.MetadataFile = metadata
@@ -178,7 +178,7 @@ func (d *HashDoc) readContent(hash string, r RemoteStorage) error {
 	}
 	err = json.Unmarshal(contentBytes, &contentFile)
 	if err != nil {
-		log.Printf("cannot read content %s %v", hash, err)
+		return err
 	}
 	d.PayloadType = contentFile.FileType
 
@@ -240,6 +240,9 @@ func (d *HashDoc) Mirror(e *HashEntry, r RemoteStorage) error {
 	entries, err := parseIndex(entryIndex)
 	if err != nil {
 		return err
+	}
+	if e.Subfiles > 0 && len(entries) != e.Subfiles {
+		return fmt.Errorf("incomplete document index: expected %d files, got %d", e.Subfiles, len(entries))
 	}
 
 	head := make([]*HashEntry, 0)

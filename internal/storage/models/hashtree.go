@@ -201,6 +201,9 @@ func parseIndex(r io.Reader) ([]*HashEntry, error) {
 		return nil, fmt.Errorf("parseInde unknown schema: %s", schema)
 	}
 
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
 	if schema == schemaVersionV4 && count != expectedCount {
 		return nil, fmt.Errorf("v4 index entry count mismatch: expected %d, got %d", expectedCount, count)
 	}
@@ -347,7 +350,9 @@ func (t *HashTree) Mirror(r RemoteStorage) (changed bool, err error) {
 			//hash different update
 			if entry.Hash != doc.Hash {
 				log.Debug("doc updated: ", doc.EntryName)
-				doc.Mirror(entry, r)
+				if err := doc.Mirror(entry, r); err != nil {
+					return false, err
+				}
 			}
 			if doc.Deleted {
 				continue
@@ -362,7 +367,9 @@ func (t *HashTree) Mirror(r RemoteStorage) (changed bool, err error) {
 		if _, ok := current[k]; !ok {
 			doc := &HashDoc{}
 			log.Info("doc new: ", k)
-			doc.Mirror(newEntry, r)
+			if err := doc.Mirror(newEntry, r); err != nil {
+				return false, err
+			}
 
 			if doc.Deleted {
 				continue

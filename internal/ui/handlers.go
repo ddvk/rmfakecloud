@@ -537,6 +537,38 @@ func (app *ReactAppWrapper) createUser(c *gin.Context) {
 	c.Status(http.StatusCreated)
 }
 
+func (app *ReactAppWrapper) handwritingSearch(c *gin.Context) {
+	uid := userID(c)
+	user, err := app.userStorer.GetUser(uid)
+	if err != nil {
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	available := app.search.Available(user)
+	if c.Request.Method == http.MethodPut {
+		var req struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if c.ShouldBindJSON(&req) != nil || req.Enabled == nil {
+			badReq(c, "Expected an enabled flag")
+			return
+		}
+		if *req.Enabled && !available {
+			badReq(c, "Handwriting search requires Sync 1.5 and configured handwriting recognition")
+			return
+		}
+		user.HandwritingSearch = *req.Enabled
+		if err := app.userStorer.UpdateUser(user); err != nil {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Could not save handwriting search setting"})
+			return
+		}
+		if user.HandwritingSearch {
+			app.search.Schedule(uid)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"enabled": user.HandwritingSearch, "available": available, "host": app.search.Host()})
+}
+
 func (app *ReactAppWrapper) listIntegrations(c *gin.Context) {
 	uid := userID(c)
 

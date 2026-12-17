@@ -76,6 +76,8 @@ func (app *ReactAppWrapper) RegisterRoutes(router *gin.Engine) {
 	auth.GET("documents/:docid/metadata", app.getDocumentMetadata)
 
 	// integrations
+	auth.GET("handwriting-search", app.handwritingSearch)
+	auth.PUT("handwriting-search", app.handwritingSearch)
 	auth.GET("integrations", app.listIntegrations)
 	auth.POST("integrations", app.createIntegration)
 	auth.GET("integrations/:intid", app.getIntegration)

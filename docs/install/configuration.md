@@ -26,6 +26,16 @@ Then you'll obtains an application key and its corresponding HMAC to give to rmf
 | `RMAPI_HWR_LANG_OVERRIDE`  | Optional: Use this if you want your handwriting to be recognized as a different language. This variable accepts a locale code (e.g., zh_CN). Refer to [this page](https://help.myscript.com/notes/overview/available-languages/) for supported languages.|
 | `RMAPI_HWR_HOST`           | Optional: Custom myScript host URL (default: `https://cloud.myscript.com`). Supports http/https and custom ports. |
 
+### Handwriting search (experimental)
+
+Handwriting search is off by default. With Sync 1.5 and both recognition keys configured, enable **Handwriting search** on the web app's **Integrations** page. Check the host shown there first: rmfakecloud sends ink from existing and edited v6 notebook pages to that host. These requests count toward your recognition quota. Manual handwriting conversion works independently.
+
+The tablet gets the `hws` scope on its next user token refresh. It downloads recognized text and stroke references on wake-up or boot and searches them locally. Pages whose ink cannot be matched unambiguously are skipped. Failed pages can be retried on the next sync root update or server restart.
+
+Recognized text is stored under `DATADIR/users/<user>/.search/`, outside synced blobs. Turning the switch off stops new recognition and downloads but does not clear existing server or tablet caches.
+
+The [reported tablet protocol](https://github.com/ddvk/rmfakecloud/issues/518) was tested with simulated requests and synthetic recognition responses. Live recognition, firmware acceptance, navigation, visual highlighting and removal of cached results on the tablet remain unverified. There are no live push notifications.
+
 ## Email settings
 
 To be able to send email from your reMarkable, fill the following variables:

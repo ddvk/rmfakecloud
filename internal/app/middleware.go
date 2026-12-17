@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/ddvk/rmfakecloud/internal/common"
@@ -32,6 +33,7 @@ func (app *App) authMiddleware() gin.HandlerFunc {
 		}
 
 		scopes := strings.Fields(claims.Scopes)
+		c.Set("hws", slices.Contains(scopes, "hws"))
 
 		var isSync15 = false
 		for _, s := range scopes {
@@ -55,6 +57,7 @@ func (app *App) authMiddleware() gin.HandlerFunc {
 }
 
 var dontLogBody = map[string]bool{
+	"/search/v1/error":         true,
 	"/storage":                 true,
 	"/blobstorage":             true,
 	"/api/v2/document":         true,

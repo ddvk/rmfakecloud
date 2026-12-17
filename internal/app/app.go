@@ -17,6 +17,7 @@ import (
 	"github.com/ddvk/rmfakecloud/internal/hwr"
 	"github.com/ddvk/rmfakecloud/internal/mqtt"
 	"github.com/ddvk/rmfakecloud/internal/screenshare"
+	"github.com/ddvk/rmfakecloud/internal/search"
 	"github.com/ddvk/rmfakecloud/internal/storage"
 
 	"github.com/ddvk/rmfakecloud/internal/storage/fs"
@@ -44,6 +45,7 @@ type App struct {
 	passcodeStore passcodestore.Store
 	codeConnector CodeConnector
 	hwrClient     *hwr.HWRClient
+	search        *search.Index
 	mqttBroker    *mqtt.Broker
 	roomManager   *screenshare.RoomManager
 }
@@ -103,6 +105,7 @@ func (app *App) Start() {
 
 // Stop the app
 func (app *App) Stop() {
+	app.search.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// app.hub.Stop()
@@ -174,13 +177,21 @@ func NewApp(cfg *config.Config) App {
 		},
 	}
 
+	app.search = search.New(fsStorage, app.hwrClient)
+	fsStorage.OnRootChanged = app.search.Schedule
+	for _, user := range usrs {
+		if user.HandwritingSearch && app.search.Available(user) {
+			app.search.Schedule(user.ID)
+		}
+	}
+
 	roomMgr := screenshare.NewRoomManager()
 	app.roomManager = roomMgr
 	app.mqttBroker = mqtt.NewBroker(cfg.MQTTPort, nil, app.validateMQTTToken, cfg.ICEServers, roomMgr, ntfHub)
 
 	app.registerRoutes(router)
 
-	uiApp := ui.New(cfg, fsStorage, codeConnector, ntfHub, pcStore, fsStorage, fsStorage, roomMgr, app.mqttBroker)
+	uiApp := ui.New(cfg, fsStorage, codeConnector, ntfHub, pcStore, fsStorage, fsStorage, roomMgr, app.mqttBroker, app.search)
 	uiApp.RegisterRoutes(router)
 
 	storageapp := fs.NewApp(cfg, fsStorage)
