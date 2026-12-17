@@ -2,7 +2,7 @@ name: Go
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, feat/518-handwriting-search ]
   pull_request:
     branches: [ master ]
 
