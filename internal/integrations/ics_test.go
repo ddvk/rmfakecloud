@@ -281,3 +281,92 @@ END:VCALENDAR`, start, end)
 		t.Errorf("expected good events to survive, got titles: %v", titles)
 	}
 }
+
+func TestQuotedWindowsTimezone(t *testing.T) {
+	start := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	end := start.Add(24 * time.Hour)
+	events := parseTestEvents(t, `BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:quoted-tz-1
+SUMMARY:Townhall
+DTSTART;TZID="Central Standard Time":20261214T090000
+DTEND;TZID="Central Standard Time":20261214T100000
+DTSTAMP:20261201T100000Z
+END:VEVENT
+END:VCALENDAR`, start, end)
+
+	if len(events) != 1 {
+		t.Fatalf("expected 1 event, got %d", len(events))
+	}
+
+	evt := convertEvent(events[0])
+	if evt.StartTimeUtc != "2026-12-14T15:00:00Z" {
+		t.Errorf("expected Central time converted to 15:00 UTC, got %s", evt.StartTimeUtc)
+	}
+	if evt.StartTime != "2026-12-14T09:00:00-06:00" {
+		t.Errorf("expected local time with Central offset, got %s", evt.StartTime)
+	}
+}
+
+func TestGMTOffsetTimezone(t *testing.T) {
+	start := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	end := start.Add(48 * time.Hour)
+	events := parseTestEvents(t, `BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:gmt-offset-1
+SUMMARY:Ticket: Ice Castles
+DTSTART;TZID=GMT-0700:20261230T150000
+DTEND;TZID=GMT-0700:20261230T153000
+DTSTAMP:20261201T100000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:gmt-offset-2
+SUMMARY:Flight
+DTSTART;TZID=GMT+0530:20261231T090000
+DTEND;TZID=GMT+0530:20261231T100000
+DTSTAMP:20261201T100000Z
+END:VEVENT
+END:VCALENDAR`, start, end)
+
+	if len(events) != 2 {
+		t.Fatalf("expected 2 events, got %d", len(events))
+	}
+
+	evt := convertEvent(events[0])
+	if evt.StartTimeUtc != "2026-12-30T22:00:00Z" {
+		t.Errorf("GMT-0700 should be UTC-7, got %s", evt.StartTimeUtc)
+	}
+	if evt.StartTime != "2026-12-30T15:00:00-07:00" {
+		t.Errorf("expected local time with -07:00 offset, got %s", evt.StartTime)
+	}
+
+	evt = convertEvent(events[1])
+	if evt.StartTimeUtc != "2026-12-31T03:30:00Z" {
+		t.Errorf("GMT+0530 should be UTC+5:30, got %s", evt.StartTimeUtc)
+	}
+}
+
+func TestLocationNewlineUnescaped(t *testing.T) {
+	start := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	end := start.Add(24 * time.Hour)
+	events := parseTestEvents(t, `BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:location-newline-1
+SUMMARY:Guitar Lessons
+LOCATION:19515 E Parker Square Dr\nParker\, CO 80134
+DTSTART:20261213T180000Z
+DTEND:20261213T190000Z
+DTSTAMP:20261201T100000Z
+END:VEVENT
+END:VCALENDAR`, start, end)
+
+	if len(events) != 1 {
+		t.Fatalf("expected 1 event, got %d", len(events))
+	}
+
+	evt := convertEvent(events[0])
+	want := "19515 E Parker Square Dr\nParker, CO 80134"
+	if len(evt.Locations) != 1 || evt.Locations[0] != want {
+		t.Errorf("expected location %q, got %q", want, evt.Locations)
+	}
+}

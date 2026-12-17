@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -134,7 +136,7 @@ func convertEvent(e gocal.Event) messages.CalendarEvent {
 
 	var locations []string
 	if e.Location != "" {
-		locations = []string{e.Location}
+		locations = []string{unescapeNewlines(e.Location)}
 	}
 
 	var lastMod string
@@ -287,7 +289,30 @@ var windowsTimezones = map[string]string{
 	"Yakutsk Standard Time":           "Asia/Yakutsk",
 }
 
+func unescapeNewlines(s string) string {
+	return strings.NewReplacer(`\n`, "\n", `\N`, "\n").Replace(s)
+}
+
+var gmtOffsetRe = regexp.MustCompile(`^GMT([+-])(\d{2}):?(\d{2})$`)
+
+// GMT-0700 means UTC-7, the reverse of IANA's Etc/GMT+7.
+func parseGMTOffset(tzid string) (*time.Location, bool) {
+	m := gmtOffsetRe.FindStringSubmatch(tzid)
+	if m == nil {
+		return nil, false
+	}
+	hours, _ := strconv.Atoi(m[2])
+	minutes, _ := strconv.Atoi(m[3])
+	offset := hours*3600 + minutes*60
+	if m[1] == "-" {
+		offset = -offset
+	}
+	return time.FixedZone(tzid, offset), true
+}
+
 func loadTimezone(tzid string) *time.Location {
+	tzid = strings.Trim(tzid, `"`)
+
 	if loc, err := time.LoadLocation(tzid); err == nil {
 		return loc
 	}
@@ -297,6 +322,10 @@ func loadTimezone(tzid string) *time.Location {
 			logrus.Debugf("[ics] mapped Windows timezone %q -> %q", tzid, iana)
 			return loc
 		}
+	}
+
+	if loc, ok := parseGMTOffset(tzid); ok {
+		return loc
 	}
 
 	logrus.Warnf("[ics] unknown timezone %q, falling back to UTC", tzid)
