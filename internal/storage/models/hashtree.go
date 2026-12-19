@@ -319,9 +319,10 @@ func (t *HashTree) Mirror(r RemoteStorage) (changed bool, err error) {
 	}
 
 	if rootHash == t.Hash {
+		changed = t.retryIncomplete(r)
 		if gen != t.Generation {
 			t.Generation = gen
-			return true, nil
+			changed = true
 		}
 		return
 	}
@@ -348,11 +349,9 @@ func (t *HashTree) Mirror(r RemoteStorage) (changed bool, err error) {
 	for _, doc := range t.Docs {
 		if entry, ok := new[doc.HashEntry.EntryName]; ok {
 			//hash different update
-			if entry.Hash != doc.Hash {
+			if entry.Hash != doc.Hash || doc.Incomplete {
 				log.Debug("doc updated: ", doc.EntryName)
-				if err := doc.Mirror(entry, r); err != nil {
-					return false, err
-				}
+				mirrorDoc(doc, entry, r)
 			}
 			if doc.Deleted {
 				continue
@@ -367,9 +366,7 @@ func (t *HashTree) Mirror(r RemoteStorage) (changed bool, err error) {
 		if _, ok := current[k]; !ok {
 			doc := &HashDoc{}
 			log.Info("doc new: ", k)
-			if err := doc.Mirror(newEntry, r); err != nil {
-				return false, err
-			}
+			mirrorDoc(doc, newEntry, r)
 
 			if doc.Deleted {
 				continue
@@ -382,6 +379,36 @@ func (t *HashTree) Mirror(r RemoteStorage) (changed bool, err error) {
 	t.Generation = gen
 	t.Hash = rootHash
 	return true, nil
+}
+
+func mirrorDoc(doc *HashDoc, e *HashEntry, r RemoteStorage) {
+	previous, entry := *doc, *e
+	err := doc.Mirror(&entry, r)
+	if err != nil {
+		log.Warnf("mirror: doc %s is incomplete: %v", entry.EntryName, err)
+		// undo partial reads, the retry compares against the old Files
+		*doc = previous
+		doc.HashEntry = entry
+	}
+	doc.Incomplete = err != nil
+}
+
+func (t *HashTree) retryIncomplete(r RemoteStorage) (changed bool) {
+	docs := t.Docs[:0]
+	for _, doc := range t.Docs {
+		if doc.Incomplete {
+			mirrorDoc(doc, &doc.HashEntry, r)
+			if !doc.Incomplete {
+				changed = true
+				if doc.Deleted {
+					continue
+				}
+			}
+		}
+		docs = append(docs, doc)
+	}
+	t.Docs = docs
+	return changed
 }
 
 // BuildTree from remote storage

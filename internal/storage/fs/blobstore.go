@@ -11,6 +11,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danjacques/gofslock/fslock"
@@ -28,6 +29,48 @@ const cachedTreeName = ".tree"
 // serves as root modification log and generation number source
 const historyFile = ".root.history"
 const rootBlob = "root"
+
+const historyLockRetry = 5 * time.Millisecond
+
+const maxRootSize = 1 << 10
+
+var historyLockTimeout = 2 * time.Second
+
+var historyMutexes sync.Map
+
+// the mutex queues readers behind a waiting writer, the file lock is for other processes
+func lockHistory(path string, shared bool) (unlock func(), err error) {
+	m, _ := historyMutexes.LoadOrStore(path, &sync.RWMutex{})
+	mu := m.(*sync.RWMutex)
+	release := mu.Unlock
+	if shared {
+		mu.RLock()
+		release = mu.RUnlock
+	} else {
+		mu.Lock()
+	}
+	deadline := time.Now().Add(historyLockTimeout)
+	l := fslock.L{
+		Path:   path,
+		Shared: shared,
+		Block: func() error {
+			if time.Now().After(deadline) {
+				return fslock.ErrLockHeld
+			}
+			time.Sleep(historyLockRetry)
+			return nil
+		},
+	}
+	lock, err := l.Lock()
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return func() {
+		lock.Unlock()
+		release()
+	}, nil
+}
 
 // GetCachedTree returns the cached blob tree for the user
 func (fs *FileSystemStorage) GetCachedTree(uid string) (t *models.HashTree, err error) {
@@ -159,6 +202,9 @@ func (fs *FileSystemStorage) UpdateBlobDocument(uid, docID, name, parent string)
 		hashDoc, err := tree.FindDoc(docID)
 		if err != nil {
 			return err
+		}
+		if hashDoc.Incomplete {
+			return errors.New("this document cannot be changed: some of its files are missing or unreadable on the server")
 		}
 		log.Info("updateBlobDocument: ", hashDoc.DocumentName)
 
@@ -646,12 +692,12 @@ func (fs *FileSystemStorage) LoadBlob(uid, blobid string) (reader io.ReadCloser,
 	log.Debugln("Fullpath:", blobPath)
 	if blobid == rootBlob {
 		historyPath := path.Join(fs.getUserBlobPath(uid), historyFile)
-		lock, err := fslock.Lock(historyPath)
+		unlock, err := lockHistory(historyPath, true)
 		if err != nil {
 			log.Error("cannot obtain lock")
 			return nil, 0, 0, "", err
 		}
-		defer lock.Unlock()
+		defer unlock()
 
 		fi, err1 := os.Stat(historyPath)
 		if err1 == nil {
@@ -681,6 +727,15 @@ func (fs *FileSystemStorage) LoadBlob(uid, blobid string) (reader io.ReadCloser,
 		return
 	}
 	reader = osFile
+	if blobid == rootBlob {
+		// Windows cannot replace a file that is still open, so no handle outlives the lock
+		data, readErr := io.ReadAll(osFile)
+		osFile.Close()
+		if readErr != nil {
+			return nil, generation, 0, "", readErr
+		}
+		reader = io.NopCloser(bytes.NewReader(data))
+	}
 	return reader, generation, fi.Size(), "crc32c=" + hash, err
 }
 
@@ -690,6 +745,16 @@ func (fs *FileSystemStorage) StoreBlob(uid, id string, stream io.Reader, lastGen
 
 	reader := stream
 	if id == rootBlob {
+		// a stalled upload must not hold the history lock
+		var body []byte
+		body, err = io.ReadAll(io.LimitReader(stream, maxRootSize+1))
+		if err != nil {
+			return 0, err
+		}
+		if len(body) > maxRootSize {
+			return 0, errors.New("root blob too large")
+		}
+		stream = bytes.NewReader(body)
 		// Notify once for all root writers, after the file and history lock close.
 		defer func() {
 			if err == nil && fs.OnRootChanged != nil {
@@ -697,13 +762,13 @@ func (fs *FileSystemStorage) StoreBlob(uid, id string, stream io.Reader, lastGen
 			}
 		}()
 		historyPath := path.Join(fs.getUserBlobPath(uid), historyFile)
-		var lock fslock.Handle
-		lock, err = fslock.Lock(historyPath)
+		var unlock func()
+		unlock, err = lockHistory(historyPath, false)
 		if err != nil {
 			log.Error("cannot obtain lock")
 			return 0, err
 		}
-		defer lock.Unlock()
+		defer unlock()
 
 		currentGen := int64(0)
 		fi, err1 := os.Stat(historyPath)
@@ -746,15 +811,24 @@ func (fs *FileSystemStorage) StoreBlob(uid, id string, stream io.Reader, lastGen
 		generation = generationFromFileSize(size)
 	}
 
-	blobPath := path.Join(fs.getUserBlobPath(uid), common.Sanitize(id))
+	blobDir := fs.getUserBlobPath(uid)
+	blobPath := path.Join(blobDir, common.Sanitize(id))
 	log.Info("Write: ", blobPath)
-	file, err := os.Create(blobPath)
+	// readers must never see a partly written blob
+	tmpPath := path.Join(blobDir, ".tmp-"+uuid.New().String())
+	file, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
 	if err != nil {
 		return
 	}
 	_, err = io.Copy(file, reader)
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmpPath, blobPath)
+	}
+	if err != nil {
+		os.Remove(tmpPath)
 	}
 
 	return

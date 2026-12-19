@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -86,8 +87,8 @@ func readInk(r io.ReadSeeker) (*Page, []stroke, error) {
 			return err
 		}
 		for _, key := range keys {
-			item, _ := g.Children.Get(key)
-			if !item.HasValue || item.DeletedLength != 0 {
+			item, ok := g.Children.Get(key)
+			if !ok || !item.HasValue || item.DeletedLength != 0 {
 				continue
 			}
 			switch v := item.Value.(type) {
@@ -121,14 +122,20 @@ type word struct {
 	Items []stroke `json:"items"`
 }
 
-func recognize(ctx context.Context, client *hwr.HWRClient, page *Page, ink []stroke) error {
+// Unlike every other recognition error, this one says nothing about the page.
+var errProvider = errors.New("recognition provider failed")
+
+// Statuses that reject this request's ink rather than the caller or the service.
+var rejected = []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity}
+
+func recognize(ctx context.Context, client *hwr.HWRClient, lang string, page *Page, ink []stroke) error {
 	if len(ink) == 0 {
 		return nil
 	}
 	data, err := json.Marshal(map[string]any{
 		"xDPI": dpi, "yDPI": dpi, "contentType": "Text",
 		"configuration": map[string]any{
-			"lang": "en_US",
+			"lang": lang,
 			"export": map[string]any{"jiix": map[string]any{
 				"strokes": true, "text": map[string]bool{"words": true, "chars": true},
 			}},
@@ -140,19 +147,28 @@ func recognize(ctx context.Context, client *hwr.HWRClient, page *Page, ink []str
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	body, err := client.SendRequestContext(ctx, data, 32<<20)
-	if err != nil {
+	body, err := client.SendRawRequest(ctx, data, 32<<20)
+	var status hwr.StatusError
+	if errors.As(err, &status) && slices.Contains(rejected, status.Code) {
 		return err
 	}
+	if err != nil {
+		return errors.Join(errProvider, err)
+	}
 	var result struct {
+		Type  string `json:"type"`
 		Label string `json:"label"`
 		Words []word `json:"words"`
 		Chars []word `json:"chars"`
 	}
+	// A proxy's error page is not the recognizer's verdict on this ink.
 	if err := json.Unmarshal(body, &result); err != nil {
-		return err
+		return errors.Join(errProvider, err)
 	}
 	if result.Words == nil {
+		if result.Type != "Text" && result.Label == "" {
+			return errors.Join(errProvider, errors.New("not a JIIX document"))
+		}
 		return errors.New("missing JIIX words")
 	}
 	// Some recognizers group both sides of a hyphen into one word. Only

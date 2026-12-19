@@ -30,7 +30,9 @@ Then you'll obtains an application key and its corresponding HMAC to give to rmf
 
 Handwriting search is off by default. With Sync 1.5 and both recognition keys configured, enable **Handwriting search** on the web app's **Integrations** page. Check the host shown there first: rmfakecloud sends ink from existing and edited v6 notebook pages to that host. These requests count toward your recognition quota. Manual handwriting conversion works independently.
 
-The tablet gets the `hws` scope on its next user token refresh. It downloads recognized text and stroke references on wake-up or boot and searches them locally. Pages whose ink cannot be matched unambiguously are skipped. Failed pages can be retried on the next sync root update or server restart.
+Each user can set a **Recognition language** (a locale code such as `de_DE`) next to the switch; it takes precedence over `RMAPI_HWR_LANG_OVERRIDE` for handwriting search, and `en_US` is used when neither is set. Changing the language re-recognizes existing pages, which counts toward the quota again.
+
+The tablet gets the `hws` scope on its next user token refresh. It downloads recognized text and stroke references on wake-up or boot and searches them locally. Pages the recognizer rejects or whose ink cannot be matched unambiguously are skipped until the page or the recognition language changes. Provider errors (outage, quota, authentication) are retried on the next sync or server restart. A notebook the server cannot read yet is left out until it becomes readable. Removing `DATADIR/users/<user>/.search/` forces a full re-index.
 
 Recognized text is stored under `DATADIR/users/<user>/.search/`, outside synced blobs. Turning the switch off stops new recognition and downloads but does not clear existing server or tablet caches.
 

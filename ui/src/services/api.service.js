@@ -173,11 +173,11 @@ class ApiServices {
     }).then((r) => handleError(r));
   }
 
-  setHandwritingSearch(enabled) {
+  setHandwritingSearch(settings) {
     return fetch(`${constants.ROOT_URL}/handwriting-search`, {
       method: "PUT",
       headers: this.header(),
-      body: JSON.stringify({ enabled }),
+      body: JSON.stringify(settings),
     }).then(handleError);
   }
 

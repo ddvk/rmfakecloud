@@ -20,6 +20,7 @@ type Change struct {
 type record struct {
 	Hash       string `json:"hash"`
 	Generation int64  `json:"generation"`
+	Lang       string `json:"lang,omitempty"`
 	Stale      bool   `json:"stale,omitempty"`
 }
 
@@ -29,6 +30,7 @@ type manifest struct {
 	Root       string            `json:"root"`
 	Generation int64             `json:"generation"`
 	Pages      map[string]record `json:"pages"`
+	Failed     map[string]string `json:"failed,omitempty"`
 }
 
 func load(dir string) (*manifest, error) {

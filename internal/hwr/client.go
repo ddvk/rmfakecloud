@@ -26,6 +26,12 @@ type HWRClient struct {
 	Cfg *config.Config
 }
 
+type StatusError struct{ Code int }
+
+func (e StatusError) Error() string {
+	return fmt.Sprintf("not ok, Status: %d", e.Code)
+}
+
 func DoLangOverride(originalData []byte, overrideLang string) ([]byte, error) {
 	var jsonData map[string]interface{}
 	if err := json.Unmarshal(originalData, &jsonData); err != nil {
@@ -58,6 +64,13 @@ func (hwr *HWRClient) Host() string {
 	return defaultHost
 }
 
+func (hwr *HWRClient) LangOverride() string {
+	if hwr.Cfg == nil {
+		return ""
+	}
+	return hwr.Cfg.HWRLangOverride
+}
+
 func (hwr *HWRClient) SendRequest(data []byte) (body []byte, err error) {
 	return hwr.SendRequestContext(context.Background(), data, 0)
 }
@@ -66,13 +79,20 @@ func (hwr *HWRClient) SendRequestContext(ctx context.Context, data []byte, maxBy
 	if !hwr.Configured() {
 		return nil, fmt.Errorf("no hwr key set")
 	}
-	if hwr.Cfg.HWRLangOverride != "" {
-		overrideLang := hwr.Cfg.HWRLangOverride
+	if overrideLang := hwr.LangOverride(); overrideLang != "" {
 		modifiedData, err := DoLangOverride(data, overrideLang)
 		if err != nil {
 			return nil, fmt.Errorf("failed to override language: %w", err)
 		}
 		data = modifiedData
+	}
+	return hwr.SendRawRequest(ctx, data, maxBytes)
+}
+
+// SendRawRequest keeps the caller's configuration.lang.
+func (hwr *HWRClient) SendRawRequest(ctx context.Context, data []byte, maxBytes int64) (body []byte, err error) {
+	if !hwr.Configured() {
+		return nil, fmt.Errorf("no hwr key set")
 	}
 
 	appKey := hwr.Cfg.HWRApplicationKey
@@ -111,7 +131,7 @@ func (hwr *HWRClient) SendRequestContext(ctx context.Context, data []byte, maxBy
 	}
 
 	if res.StatusCode != http.StatusOK {
-		err = fmt.Errorf("not ok, Status: %d", res.StatusCode)
+		err = StatusError{res.StatusCode}
 		return
 	}
 

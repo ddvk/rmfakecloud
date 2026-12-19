@@ -26,6 +26,7 @@ type HashDoc struct {
 	MetadataFile
 	//PayloadType
 	PayloadType string
+	Incomplete  bool `json:",omitempty"`
 }
 
 func NewHashDocWithMeta(documentID string, meta MetadataFile) *HashDoc {
@@ -154,7 +155,7 @@ func (d *HashDoc) readMetadata(fileEntry string, r RemoteStorage) error {
 	}
 	err = json.Unmarshal(content, &metadata)
 	if err != nil {
-		return err
+		log.Printf("cannot read metadata %s %v", fileEntry, err)
 	}
 	log.Println("name from metadata: ", metadata.DocumentName)
 	d.MetadataFile = metadata
@@ -178,7 +179,7 @@ func (d *HashDoc) readContent(hash string, r RemoteStorage) error {
 	}
 	err = json.Unmarshal(contentBytes, &contentFile)
 	if err != nil {
-		return err
+		log.Printf("cannot read content %s %v", hash, err)
 	}
 	d.PayloadType = contentFile.FileType
 
@@ -221,8 +222,12 @@ func (d *HashDoc) Line() string {
 	sb.WriteString(d.EntryName)
 	sb.WriteRune(delimiter)
 
-	numFilesStr := strconv.Itoa(len(d.Files))
-	sb.WriteString(numFilesStr)
+	numFiles := len(d.Files)
+	if d.Incomplete {
+		// Files are stale, keep the count the root index had
+		numFiles = d.Subfiles
+	}
+	sb.WriteString(strconv.Itoa(numFiles))
 	sb.WriteRune(delimiter)
 
 	sb.WriteString(strconv.FormatInt(d.Size, 10))
@@ -241,9 +246,6 @@ func (d *HashDoc) Mirror(e *HashEntry, r RemoteStorage) error {
 	if err != nil {
 		return err
 	}
-	if e.Subfiles > 0 && len(entries) != e.Subfiles {
-		return fmt.Errorf("incomplete document index: expected %d files, got %d", e.Subfiles, len(entries))
-	}
 
 	head := make([]*HashEntry, 0)
 	current := make(map[string]*HashEntry)
@@ -261,7 +263,8 @@ func (d *HashDoc) Mirror(e *HashEntry, r RemoteStorage) error {
 				if err != nil {
 					return err
 				}
-				currentEntry.Hash = newEntry.Hash
+				// no in-place update, a failed mirror must leave d.Files as it was
+				currentEntry = newEntry
 			}
 			head = append(head, currentEntry)
 			current[currentEntry.EntryName] = currentEntry

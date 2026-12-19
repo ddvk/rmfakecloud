@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/ddvk/rmfakecloud/internal/common"
@@ -537,6 +538,9 @@ func (app *ReactAppWrapper) createUser(c *gin.Context) {
 	c.Status(http.StatusCreated)
 }
 
+// MyScript also has region-less codes such as "ar" and "mul_Latn".
+var localeCode = regexp.MustCompile(`^[a-z]{2,3}(_[A-Za-z]{2,4}){0,2}$`)
+
 func (app *ReactAppWrapper) handwritingSearch(c *gin.Context) {
 	uid := userID(c)
 	user, err := app.userStorer.GetUser(uid)
@@ -547,17 +551,27 @@ func (app *ReactAppWrapper) handwritingSearch(c *gin.Context) {
 	available := app.search.Available(user)
 	if c.Request.Method == http.MethodPut {
 		var req struct {
-			Enabled *bool `json:"enabled"`
+			Enabled *bool   `json:"enabled"`
+			Lang    *string `json:"lang"`
 		}
-		if c.ShouldBindJSON(&req) != nil || req.Enabled == nil {
-			badReq(c, "Expected an enabled flag")
+		if c.ShouldBindJSON(&req) != nil || (req.Enabled == nil && req.Lang == nil) {
+			badReq(c, "Expected an enabled flag or a language")
 			return
 		}
-		if *req.Enabled && !available {
+		if req.Enabled != nil && *req.Enabled && !available {
 			badReq(c, "Handwriting search requires Sync 1.5 and configured handwriting recognition")
 			return
 		}
-		user.HandwritingSearch = *req.Enabled
+		if req.Lang != nil && *req.Lang != "" && !localeCode.MatchString(*req.Lang) {
+			badReq(c, "Expected a language code such as en_US")
+			return
+		}
+		if req.Enabled != nil {
+			user.HandwritingSearch = *req.Enabled
+		}
+		if req.Lang != nil {
+			user.HandwritingSearchLang = *req.Lang
+		}
 		if err := app.userStorer.UpdateUser(user); err != nil {
 			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Could not save handwriting search setting"})
 			return
@@ -566,7 +580,10 @@ func (app *ReactAppWrapper) handwritingSearch(c *gin.Context) {
 			app.search.Schedule(uid)
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"enabled": user.HandwritingSearch, "available": available, "host": app.search.Host()})
+	c.JSON(http.StatusOK, gin.H{
+		"enabled": user.HandwritingSearch, "available": available, "host": app.search.Host(),
+		"lang": user.HandwritingSearchLang, "defaultLang": app.search.DefaultLang(),
+	})
 }
 
 func (app *ReactAppWrapper) listIntegrations(c *gin.Context) {
