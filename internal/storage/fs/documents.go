@@ -29,7 +29,12 @@ const (
 
 // FileSystemStorage store everything to disk
 type FileSystemStorage struct {
-	Cfg *config.Config
+	Cfg           *config.Config
+	OnRootChanged func(uid string)
+}
+
+func (fs *FileSystemStorage) SearchDir(uid string) string {
+	return fs.getPathFromUser(uid, ".search")
 }
 
 func sanitizeFileName(fileName string) string {

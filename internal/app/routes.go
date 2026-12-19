@@ -127,6 +127,22 @@ func (app *App) registerRoutes(router *gin.Engine) {
 		authRoutes.POST("/api/v1/page", app.handleHwr)
 		authRoutes.POST("/convert/v1/handwriting", app.handleHwr)
 
+		search := authRoutes.Group("/search/v1")
+		search.GET("/settings", func(c *gin.Context) {
+			c.JSON(http.StatusOK, gin.H{"searchEnabled": app.searchEnabled(c)})
+		})
+		search.Use(func(c *gin.Context) {
+			if !app.searchEnabled(c) {
+				c.AbortWithStatus(http.StatusForbidden)
+			}
+		})
+		search.GET("/delta", app.searchDelta)
+		search.GET("/:entryId/:pageId", app.searchPage)
+		search.POST("/error", func(c *gin.Context) {
+			log.Warn("Tablet reported a handwriting search error")
+			c.Status(http.StatusNoContent)
+		})
+
 		// read on remarkable extension
 		authRoutes.POST("/doc/v1/files", app.uploadDoc)
 		// v2

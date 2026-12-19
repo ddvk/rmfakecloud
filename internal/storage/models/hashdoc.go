@@ -26,6 +26,7 @@ type HashDoc struct {
 	MetadataFile
 	//PayloadType
 	PayloadType string
+	Incomplete  bool `json:",omitempty"`
 }
 
 func NewHashDocWithMeta(documentID string, meta MetadataFile) *HashDoc {
@@ -221,8 +222,12 @@ func (d *HashDoc) Line() string {
 	sb.WriteString(d.EntryName)
 	sb.WriteRune(delimiter)
 
-	numFilesStr := strconv.Itoa(len(d.Files))
-	sb.WriteString(numFilesStr)
+	numFiles := len(d.Files)
+	if d.Incomplete {
+		// Files are stale, keep the count the root index had
+		numFiles = d.Subfiles
+	}
+	sb.WriteString(strconv.Itoa(numFiles))
 	sb.WriteRune(delimiter)
 
 	sb.WriteString(strconv.FormatInt(d.Size, 10))
@@ -258,7 +263,8 @@ func (d *HashDoc) Mirror(e *HashEntry, r RemoteStorage) error {
 				if err != nil {
 					return err
 				}
-				currentEntry.Hash = newEntry.Hash
+				// no in-place update, a failed mirror must leave d.Files as it was
+				currentEntry = newEntry
 			}
 			head = append(head, currentEntry)
 			current[currentEntry.EntryName] = currentEntry

@@ -2,6 +2,7 @@ package hwr
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha512"
 	"encoding/hex"
@@ -25,6 +26,12 @@ type HWRClient struct {
 	Cfg *config.Config
 }
 
+type StatusError struct{ Code int }
+
+func (e StatusError) Error() string {
+	return fmt.Sprintf("not ok, Status: %d", e.Code)
+}
+
 func DoLangOverride(originalData []byte, overrideLang string) ([]byte, error) {
 	var jsonData map[string]interface{}
 	if err := json.Unmarshal(originalData, &jsonData); err != nil {
@@ -46,20 +53,48 @@ func DoLangOverride(originalData []byte, overrideLang string) ([]byte, error) {
 	return modifiedData, nil
 }
 
-// SendRequest sends the request
+func (hwr *HWRClient) Configured() bool {
+	return hwr.Cfg != nil && hwr.Cfg.HWRApplicationKey != "" && hwr.Cfg.HWRHmac != ""
+}
+
+func (hwr *HWRClient) Host() string {
+	if hwr.Cfg != nil && hwr.Cfg.HWRHost != "" {
+		return hwr.Cfg.HWRHost
+	}
+	return defaultHost
+}
+
+func (hwr *HWRClient) LangOverride() string {
+	if hwr.Cfg == nil {
+		return ""
+	}
+	return hwr.Cfg.HWRLangOverride
+}
+
 func (hwr *HWRClient) SendRequest(data []byte) (body []byte, err error) {
-	if hwr.Cfg.HWRLangOverride != "" {
-		overrideLang := hwr.Cfg.HWRLangOverride
+	return hwr.SendRequestContext(context.Background(), data, 0)
+}
+
+func (hwr *HWRClient) SendRequestContext(ctx context.Context, data []byte, maxBytes int64) (body []byte, err error) {
+	if !hwr.Configured() {
+		return nil, fmt.Errorf("no hwr key set")
+	}
+	if overrideLang := hwr.LangOverride(); overrideLang != "" {
 		modifiedData, err := DoLangOverride(data, overrideLang)
 		if err != nil {
 			return nil, fmt.Errorf("failed to override language: %w", err)
 		}
 		data = modifiedData
 	}
+	return hwr.SendRawRequest(ctx, data, maxBytes)
+}
 
-	if hwr.Cfg == nil || hwr.Cfg.HWRApplicationKey == "" || hwr.Cfg.HWRHmac == "" {
+// SendRawRequest keeps the caller's configuration.lang.
+func (hwr *HWRClient) SendRawRequest(ctx context.Context, data []byte, maxBytes int64) (body []byte, err error) {
+	if !hwr.Configured() {
 		return nil, fmt.Errorf("no hwr key set")
 	}
+
 	appKey := hwr.Cfg.HWRApplicationKey
 	fullkey := appKey + hwr.Cfg.HWRHmac
 	mac := hmac.New(sha512.New, []byte(fullkey))
@@ -68,12 +103,7 @@ func (hwr *HWRClient) SendRequest(data []byte) (body []byte, err error) {
 
 	client := http.Client{}
 
-	host := defaultHost
-	if hwr.Cfg.HWRHost != "" {
-		host = hwr.Cfg.HWRHost
-	}
-
-	req, err := http.NewRequest("POST", host+apiPath, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, "POST", hwr.Host()+apiPath, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
@@ -87,13 +117,21 @@ func (hwr *HWRClient) SendRequest(data []byte) (body []byte, err error) {
 	if err != nil {
 		return
 	}
-	body, err = io.ReadAll(res.Body)
+	defer res.Body.Close()
+	var reader io.Reader = res.Body
+	if maxBytes > 0 {
+		reader = io.LimitReader(reader, maxBytes+1)
+	}
+	body, err = io.ReadAll(reader)
 	if err != nil {
 		return
 	}
+	if maxBytes > 0 && int64(len(body)) > maxBytes {
+		return nil, fmt.Errorf("hwr response too large")
+	}
 
 	if res.StatusCode != http.StatusOK {
-		err = fmt.Errorf("not ok, Status: %d", res.StatusCode)
+		err = StatusError{res.StatusCode}
 		return
 	}
 

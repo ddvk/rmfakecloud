@@ -51,6 +51,10 @@ type User struct {
 	IsAdmin bool
 	// Sync15 if the user should use this sync type (which uses a lot less bandwidth).
 	Sync15 bool
+	// HandwritingSearch opts this user's notebook ink into background recognition.
+	HandwritingSearch bool `yaml:"handwritingsearch,omitempty"`
+	// HandwritingSearchLang is the recognition locale; empty uses the server default.
+	HandwritingSearchLang string `yaml:"handwritingsearchlang,omitempty"`
 	// AdditionalScopes is a list of scopes to add to the user session.
 	AdditionalScopes []string
 	// Integrations stores the list of "Integrations" as shown on the tablet.

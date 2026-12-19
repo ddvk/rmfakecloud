@@ -13,6 +13,7 @@ import (
 	"github.com/ddvk/rmfakecloud/internal/config"
 	"github.com/ddvk/rmfakecloud/internal/messages"
 	"github.com/ddvk/rmfakecloud/internal/screenshare"
+	"github.com/ddvk/rmfakecloud/internal/search"
 	"github.com/ddvk/rmfakecloud/internal/storage"
 	"github.com/ddvk/rmfakecloud/internal/storage/models"
 	"github.com/ddvk/rmfakecloud/internal/ui/viewmodel"
@@ -77,6 +78,7 @@ type ReactAppWrapper struct {
 	backends      map[common.SyncVersion]backend
 	roomManager   *screenshare.RoomManager
 	mqtt          mqttBridge
+	search        *search.Index
 }
 
 // hack for serving index.html on /
@@ -92,7 +94,8 @@ func New(cfg *config.Config,
 	docHandler documentHandler,
 	blobHandler blobHandler,
 	roomManager *screenshare.RoomManager,
-	mqttBroker mqttBridge) *ReactAppWrapper {
+	mqttBroker mqttBridge,
+	searchIndex *search.Index) *ReactAppWrapper {
 
 	sub, err := fs.Sub(webui.Assets, jsBuildFolder)
 	if err != nil {
@@ -120,6 +123,7 @@ func New(cfg *config.Config,
 		},
 		roomManager: roomManager,
 		mqtt:        mqttBroker,
+		search:      searchIndex,
 	}
 	return &staticWrapper
 }
