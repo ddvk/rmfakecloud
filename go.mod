@@ -1,8 +1,6 @@
 module github.com/ddvk/rmfakecloud
 
-go 1.24.0
-
-toolchain go1.24.1
+go 1.27.4
 
 require (
 	github.com/apognu/gocal v0.9.1
