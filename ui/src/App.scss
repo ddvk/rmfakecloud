@@ -82,6 +82,18 @@ html, body {
     height: 100%;
 }
 
+.app-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.app-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
 *:disabled {
     color: $foreground2 !important;
     background-color: $background2 !important;
@@ -110,12 +122,6 @@ code {
     background-color: $background1;
 }
 
-@media (max-width: 768px) {
-  .documents-tree {
-    max-height: 25vh !important;
-  }
-}
-
 .container-fluid {
   box-sizing: border-box;
   margin: 0 50px;
@@ -135,9 +141,12 @@ code {
       overflow: hidden;
     }
 
-    &:hover {
-      background-color: rgba(255, 255, 255, .1);
-      cursor: pointer;
+    // Touch screens apply :hover on tap; only highlight for a real pointer
+    @media (hover: hover) {
+      &:hover {
+        background-color: rgba(255, 255, 255, .1);
+        cursor: pointer;
+      }
     }
 
     .treeitem-nodename {
@@ -186,10 +195,12 @@ code {
   }
 
   .filelist-item {
-    &:hover {
-      background-color: rgba(255, 255, 255, .1);
-      border-bottom: 1px solid $background2;
-      cursor: pointer;
+    @media (hover: hover) {
+      &:hover {
+        background-color: rgba(255, 255, 255, .1);
+        border-bottom: 1px solid $background2;
+        cursor: pointer;
+      }
     }
 
     .is-folder {
@@ -218,9 +229,11 @@ code {
     display: inline-grid;
     padding: 0.5em;
 
-    &:hover {
-      background-color: rgba(255, 255, 255, .1);
-      cursor: pointer;
+    @media (hover: hover) {
+      &:hover {
+        background-color: rgba(255, 255, 255, .1);
+        cursor: pointer;
+      }
     }
 
     .filegrid-metadata {
@@ -273,4 +286,29 @@ main h2 {
 
 .flex-spacer {
   flex: 1;
+}
+
+// Phones: the whole page scrolls. Kept last so these rules win.
+@media (max-width: 767.98px) {
+    html, body, #root, .app-shell {
+        height: auto;
+        overflow: visible;
+    }
+
+    .app-main {
+        overflow: visible;
+    }
+
+    .app-shell > .navbar.sticky-top {
+        position: static;
+    }
+
+    .container-fluid {
+        margin: 0 12px;
+        width: auto !important;
+    }
+
+    .react-pdf__Page canvas {
+        max-height: none;
+    }
 }

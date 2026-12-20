@@ -1,11 +1,15 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Nav, Navbar, Button, NavDropdown, Container } from "react-bootstrap";
 import { logout } from "../common/actions";
 import { useAuthState } from "../common/useAuthContext";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 
 const NavigationBar = () => {
   const { state:{user}, dispatch } = useAuthState();
+  const location = useLocation();
+  // Close the phone menu once a page is chosen
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => setExpanded(false), [location.pathname]);
 
   function handleLogout(e) {
     logout(dispatch);
@@ -15,16 +19,16 @@ const NavigationBar = () => {
     return user && user.Roles && user.Roles[0] === "Admin";
   }
   return (
-    <Navbar className="sticky-top">
+    <Navbar className="sticky-top" expand="md" expanded={expanded} onToggle={setExpanded}>
       <Container fluid>
         <Navbar.Brand>
           <Nav.Link as={NavLink} to="/">
             rmfakecloud
           </Nav.Link>
         </Navbar.Brand>
-        <Navbar.Toggle />
         {user && (
           <>
+            <Navbar.Toggle />
             <Navbar.Collapse>
               <Nav>
                 {" "}

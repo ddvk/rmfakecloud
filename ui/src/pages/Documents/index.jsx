@@ -1,7 +1,7 @@
 import DocumentTree from "./Tree";
 import apiservice from "../../services/api.service"
 import { useEffect, useRef, useState } from "react";
-import { useParams, useHistory } from "react-router-dom";
+import { useParams, useHistory, useLocation } from "react-router-dom";
 import { Container, Row, Col } from "react-bootstrap";
 import File from "./File";
 import Folder from "./Folder";
@@ -12,6 +12,8 @@ import Button from 'react-bootstrap/Button';
 import InputGroup from 'react-bootstrap/InputGroup';
 import { toast } from "react-toastify";
 import { useAuthState } from "../../common/useAuthContext";
+import useMediaQuery from "../../hooks/useMediaQuery";
+import useScrollRestoration from "../../hooks/useScrollRestoration";
 
 import styles from "./Documents.module.scss";
 
@@ -21,16 +23,19 @@ export default function DocumentList() {
   const [showSearch, setShowSearch] = useState(false);
   const [counter, setCounter] = useState(0);
   const [entries, setEntries] = useState([])
-  const [initialSelectionSet, setInitialSelectionSet] = useState(false);
   const [treeHeight, setTreeHeight] = useState(700);
 
   const { itemId } = useParams();
   const history = useHistory();
+  const location = useLocation();
+  // Below Bootstrap's md breakpoint, where the two columns would stack
+  const narrow = useMediaQuery("(max-width: 767.98px)");
   const { state: { user } } = useAuthState();
 
   const treeRef = useRef(null);
   const treeContainerRef = useRef(null);
   const lastSelectedId = useRef(null);
+  const [viewerColumn, setViewerColumn] = useState(null);
 
   useEffect(() => {
     lastSelectedId.current = selected?.id || null;
@@ -45,51 +50,48 @@ export default function DocumentList() {
     }
   }, [entries]);
 
-  const toggleNode = (node) => {
-    if (node == null) {
-      return
-    }
-    if (typeof node.toggle !== 'function') {
-      return
-    }
-
-    node.toggle()
-  }
-
   // select from tree. node must extend NodeApi from react-arborist
-  const onSelect = (node) => {
+  // Selecting doesn't toggle folders (Tree does that on click): the tree
+  // reports our selection back, which toggled a folder twice.
+  const onTreeSelect = (node) => {
     setSelected(node);
-    toggleNode(node);
 
     // Update URL with selected item ID
     if (node && node.id) {
-      // Don't add root and trash to URL, keep as /documents
-      if (node.id === 'root' || node.id === 'trash') {
-        history.push('/documents');
-      } else {
-        history.push(`/documents/${node.id}`);
+      // Don't add My Files to the URL, keep it as /documents
+      const path = node.id === 'root' ? '/documents' : `/documents/${node.id}`;
+      if (path !== location.pathname) {
+        history.push(path);
       }
     }
+  };
+
+  // Select from the folder table or breadcrumb: also open a folder in the tree
+  const onSelect = (node) => {
+    // The breadcrumb starts at the tree's own (unnamed) root: go to My Files
+    if (node?.id === '__REACT_ARBORIST_INTERNAL_ROOT__') {
+      node = treeRef.current?.root?.children?.[0];
+    }
+    if (node && !node.isLeaf) {
+      treeRef.current?.open?.(node.id);
+    }
+    onTreeSelect(node);
   };
 
   const onUpdate = () => {
     setCounter(prev => prev+1);
   };
 
+  // No item in the address means My Files
   useEffect(() => {
-    // Only auto-select first item if there's no itemId in URL
-    if (
-      !initialSelectionSet &&
-      !itemId &&
-      selected === null &&
-      treeRef.current &&
-      treeRef.current.root &&
-      treeRef.current.root.children[0]
-    ) {
-      setSelected(treeRef.current.root.children[0]);
-      setInitialSelectionSet(true);
+    if (itemId || selected?.id === 'root') {
+      return;
     }
-  }, [entries, selected, initialSelectionSet, itemId]);
+    const myFiles = treeRef.current?.root?.children?.[0];
+    if (myFiles) {
+      setSelected(myFiles);
+    }
+  }, [entries, selected, itemId]);
 
   useEffect(() => {
     const resizeObserver = new ResizeObserver((event) => {
@@ -176,10 +178,10 @@ export default function DocumentList() {
     return parentNode;
   };
 
-  // Handle URL navigation: restore selection from URL parameter
+  // Handle URL navigation: restore selection from URL parameter, also on back/forward
   useEffect(() => {
-    // Only proceed if we have entries and an itemId
-    if (!entries.length || !itemId || initialSelectionSet) {
+    // Only proceed if we have entries and an itemId that isn't selected yet
+    if (!entries.length || !itemId || itemId === selected?.id) {
       return;
     }
 
@@ -189,7 +191,8 @@ export default function DocumentList() {
     if (!result) {
       // Item doesn't exist in our data
       toast.warning(`Item not found, returning to root`);
-      history.push('/documents');
+      // Replace, so that back doesn't return to the missing item
+      history.replace('/documents');
       return;
     }
 
@@ -213,7 +216,9 @@ export default function DocumentList() {
 
     // Set the selection directly
     setSelected(pseudoNode);
-    setInitialSelectionSet(true);
+    if (!pseudoNode.isLeaf) {
+      treeRef.current?.open?.(itemId);
+    }
 
     // Try to open parent folders in the tree if possible
     if (treeRef.current && typeof treeRef.current.openParents === 'function') {
@@ -224,12 +229,26 @@ export default function DocumentList() {
         }
       }, 100);
     }
-  }, [entries, itemId, initialSelectionSet]);
+  }, [entries, itemId, selected]);
+
+  // Phones show the list or the open file, not both; back returns to the list
+  const fileOpen = !!itemId && !!selected?.isLeaf && selected.id === itemId;
+  const showList = !narrow || !fileOpen;
+  // On phones only while the address names it, so the file doesn't flash below the list on back
+  const showFile = !!selected?.isLeaf && (!narrow || fileOpen);
+  const colHeight = narrow ? "auto" : "100%";
+
+  // Phones: the page scrolls as a whole; opening a file scrolls to the viewer
+  useScrollRestoration({
+    enabled: narrow,
+    ready: selected?.id === (itemId || 'root'),
+    target: fileOpen ? viewerColumn : null,
+  });
 
   return (
-    <Container fluid style={{height: "100%", display: "flex", flexDirection: "column", overflow: "hidden", padding: "25px 0 20px 0"}}>
+    <Container fluid style={{height: narrow ? "auto" : "100%", display: "flex", flexDirection: "column", overflow: narrow ? "visible" : "hidden", padding: "25px 0 20px 0"}}>
         <Row style={{flex: "1 1 auto", minHeight: 0}}>
-          <Col md={4} style={{display: "flex", flexDirection: "column", height: "100%"}}>
+          <Col md={4} hidden={!showList} style={{display: "flex", flexDirection: "column", height: colHeight}}>
             <Navbar style={{flexShrink: 0}}>
               <div className={`${styles.stretch} ${styles.userid}`}>{user.UserID}</div>
               <Button variant="outline" onClick={() => { setShowSearch(!showSearch); setTerm("") }}><BsSearch/></Button>
@@ -246,12 +265,13 @@ export default function DocumentList() {
             </div>}
 
             <div ref={treeContainerRef} className={styles.treeContainer} style={{flex: "1 1 auto", minHeight: 0, overflow: "auto"}}>
-              <DocumentTree selection={selected} onSelect={onSelect} treeRef={treeRef} term={term} entries={entries} height={treeHeight} />
+              <DocumentTree selection={selected} onSelect={onTreeSelect} treeRef={treeRef} term={term} entries={entries} height={treeHeight} fitRows={narrow} />
             </div>
           </Col>
-          <Col md={8} style={{display: "flex", flexDirection: "column", height: "100%"}}>
+          {/* A screen tall, so it can be scrolled to before the PDF loads */}
+          <Col md={8} ref={setViewerColumn} style={{display: "flex", flexDirection: "column", height: colHeight, minHeight: narrow && fileOpen ? "100vh" : undefined}}>
             <div style={{flex: "1 1 auto", minHeight: 0, overflow: "auto"}}>
-              {selected && selected.isLeaf && <File file={selected} onSelect={onSelect} />}
+              {showFile && <File file={selected} onSelect={onSelect} fitWidth={narrow} />}
               {selected && !selected.isLeaf && <Folder selection={selected} onSelect={onSelect} onUpdate={onUpdate} counter={counter} />}
             </div>
           </Col>

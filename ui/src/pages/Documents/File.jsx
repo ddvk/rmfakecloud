@@ -19,14 +19,15 @@ import { pdfjs, Document, Page } from "react-pdf";
 // ).toString(); 
 
 
-export default function FileViewer({ file, onSelect }) {
+// fitWidth: fit the page to the width (narrow screens) instead of the height
+export default function FileViewer({ file, onSelect, fitWidth = false }) {
   const { data } = file;
 
   const downloadUrl = `${constants.ROOT_URL}/documents/${file.id}`;
 
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
-  // const [width, setWidth] = useState(100);
+  const [width, setWidth] = useState(100);
   const [height, setHeight] = useState(100);
   const onLoadSuccess = (pdf) => {
     setPage(1);
@@ -45,14 +46,14 @@ export default function FileViewer({ file, onSelect }) {
 	const parent = useRef(null);
 	useEffect(() => {
 		const resizeObserver = new ResizeObserver((event) => {
-			// Depending on the layout, you may need to swap inlineSize with blockSize
 			// https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/contentBoxSize
-			// setWidth(event[0].contentBoxSize[0].inlineSize);
+			setWidth(event[0].contentBoxSize[0].inlineSize);
 			setHeight(event[0].contentBoxSize[0].blockSize);
 		});
 
 		resizeObserver.observe(parent.current);
-	});
+		return () => resizeObserver.disconnect();
+	}, []);
 
   // TODO: add loading and error handling
   const triggerDownload = (blob, filename) => {
@@ -117,11 +118,11 @@ export default function FileViewer({ file, onSelect }) {
 
 
       {file && (
-        <div ref={parent} style={{height: "95%"}}>
+        <div ref={parent} style={{height: fitWidth ? "auto" : "95%"}}>
 		  <Document file={downloadUrl} onLoadSuccess={onLoadSuccess} options={options}>
             <Page pageNumber={page} 
-							// width={ width } 
-							height={ height} 
+							width={fitWidth ? width : undefined}
+							height={fitWidth ? undefined : height} 
 							renderAnnotationLayer={false} 
 							renderTextLayer={false}
 						/>
