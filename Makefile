@@ -65,9 +65,8 @@ clean:
 
 test: testui testgo
 
-testui:
-	echo "TODO: fix this"
-	#CI=true $(PNPM) test
+testui: ui/pnpm-lock.yaml
+	$(PNPM) test
 
 testgo:
 	go test ./...
