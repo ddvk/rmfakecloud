@@ -33,7 +33,7 @@ func decodeName(n string) (string, error) {
 
 // newWebDav new webdav integration
 func newWebDav(in model.IntegrationConfig) *WebDavIntegration {
-	logrus.Tracef("new client, address: %s, user: %s pass: %s, insecure: %t ", in.Address, in.Username, in.Password, in.Insecure)
+	logrus.Tracef(logger+"new client, address: %s, user: %s, insecure: %t", in.Address, in.Username, in.Insecure)
 	c := gowebdav.NewClient(in.Address, in.Username, in.Password)
 
 	if in.Insecure {
@@ -42,16 +42,12 @@ func newWebDav(in model.IntegrationConfig) *WebDavIntegration {
 			WriteBufferSize: 4096,
 		}
 		c.SetTransport(tr)
-		if logrus.IsLevelEnabled(logrus.TraceLevel) {
-			c.SetInterceptor(func(method string, rq *http.Request) {
-				logrus.Trace(method, " ", rq.URL, " ")
-				if rq.Response != nil {
-					logrus.Trace("RSP ", rq.Response.Status, " ")
+	}
 
-				}
-			})
-		}
-
+	if logrus.IsLevelEnabled(logrus.TraceLevel) {
+		c.SetInterceptor(func(method string, rq *http.Request) {
+			logrus.Trace(logger, method, " ", rq.URL, " depth: ", rq.Header.Get("Depth"))
+		})
 	}
 	return &WebDavIntegration{
 		c,
