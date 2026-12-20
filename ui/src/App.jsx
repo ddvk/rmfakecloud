@@ -39,10 +39,10 @@ export default function App() {
     <>
       <AuthProvider>
         <Router>
-          <div style={{display: "flex", flexDirection: "column", height: "100%"}}>
+          <div className="app-shell">
             <Navigationbar />
             <PasscodeResets />
-            <div style={{flex: "1 1 auto", minHeight: 0, overflow: "hidden"}}>
+            <div className="app-main">
               <Switch>
                 <PrivateRoute exact path="/" component={Home} />
                 <PrivateRoute path="/documents/:itemId?" component={Documents} />

@@ -1,9 +1,21 @@
+import { useEffect, useState } from 'react';
 import { Tree } from 'react-arborist';
 import FileIcon from './FileIcon';
 
 import styles from "./Documents.module.scss"
 
-const DocumentTree = ({ selection, onSelect, treeRef, term, entries, height = 700 }) => {
+const ROW_HEIGHT = 36;
+
+// fitRows: as tall as the visible rows, so the tree scrolls with the page
+const DocumentTree = ({ selection, onSelect, treeRef, term, entries, height = 700, fitRows = false }) => {
+  const [toggleCount, setToggleCount] = useState(0);
+  const [rowCount, setRowCount] = useState(0);
+
+  // The tree calls onToggle when a folder opens or closes
+  useEffect(() => {
+    setRowCount(treeRef.current?.visibleNodes?.length ?? 0);
+  }, [treeRef, entries, term, toggleCount]);
+
   const onTreeSelect = (sel) => {
     if (sel.length > 0) {
       const node = sel[0];
@@ -17,6 +29,7 @@ const DocumentTree = ({ selection, onSelect, treeRef, term, entries, height = 70
         style={style}
         ref={dragHandle}
         className={ node.isSelected ? styles.selected : ""}
+        onClick={() => node.isInternal && node.toggle()}
       >
         <div className={itemClassName(node.data)}>
           <FileIcon file={node.data} />
@@ -50,10 +63,11 @@ const DocumentTree = ({ selection, onSelect, treeRef, term, entries, height = 70
         }}
         data={entries}
         selection={selection?.id}
-        rowHeight={36}
+        rowHeight={ROW_HEIGHT}
         indent={36}
         width="100%"
-        height={height}
+        height={fitRows ? rowCount * ROW_HEIGHT : height}
+        onToggle={() => setToggleCount((n) => n + 1)}
         renderCursor={Cursor}
         searchTerm={term}
         onSelect={onTreeSelect}
@@ -62,6 +76,7 @@ const DocumentTree = ({ selection, onSelect, treeRef, term, entries, height = 70
         disableDrag={true}
         disableDrop={true}
         openByDefault={false}
+        initialOpenState={{ root: true }}
       >
         {Node}
       </Tree>
