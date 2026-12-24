@@ -21,6 +21,9 @@ const docType = "80000000"
 const fileType = "0"
 const delimiter = ':'
 
+// increase it when older versions cached wrong sizes, to read all document indexes again
+const cacheVersion = 1
+
 func HashEntries(entries []*HashEntry) (string, error) {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].EntryName < entries[j].EntryName })
 	hasher := sha256.New()
@@ -74,6 +77,15 @@ func LoadTree(cacheFile string) (*HashTree, error) {
 			log.Warn("cached tree corrupt, returning empty tree")
 			return &HashTree{}, nil
 		}
+		if tree.CacheVersion != cacheVersion {
+			log.Info("cached tree from another version, reading all document indexes again")
+			// keep the documents, in case one can't be read
+			tree.Hash = ""
+			for _, d := range tree.Docs {
+				d.Hash = ""
+			}
+			return &tree, nil
+		}
 		log.Info("cached tree loaded: ", cacheFile)
 	}
 
@@ -83,6 +95,7 @@ func LoadTree(cacheFile string) (*HashTree, error) {
 // Save saves
 func (t *HashTree) Save(cacheFile string) error {
 	log.Println("Writing cache: ", cacheFile)
+	t.CacheVersion = cacheVersion
 	b, err := json.MarshalIndent(t, "", "")
 	if err != nil {
 		return err
@@ -252,6 +265,7 @@ type HashTree struct {
 	Generation    int64
 	Docs          []*HashDoc
 	SchemaVersion string
+	CacheVersion  int
 }
 
 // FindDoc finds a document by its name
@@ -315,14 +329,11 @@ func (t *HashTree) Mirror(r RemoteStorage) (changed bool, err error) {
 		return
 	}
 
-	if rootHash == t.Hash {
-		if gen != t.Generation {
-			t.Generation = gen
-			return true, nil
-		}
+	// the hash does not cover the sizes, they can change without it
+	if rootHash == t.Hash && gen == t.Generation {
 		return
 	}
-	log.Debug("remote root hash is different")
+	log.Debug("remote root is different")
 
 	rdr, err := r.GetReader(rootHash)
 	if err != nil {
@@ -344,10 +355,12 @@ func (t *HashTree) Mirror(r RemoteStorage) (changed bool, err error) {
 	//current documents
 	for _, doc := range t.Docs {
 		if entry, ok := new[doc.HashEntry.EntryName]; ok {
-			//hash different update
-			if entry.Hash != doc.Hash {
+			//hash or size different update
+			if entry.Hash != doc.Hash || entry.Size != doc.Size {
 				log.Debug("doc updated: ", doc.EntryName)
-				doc.Mirror(entry, r)
+				if err := doc.Mirror(entry, r); err != nil {
+					log.Error("cannot read document ", doc.EntryName, ": ", err)
+				}
 			}
 			if doc.Deleted {
 				continue
@@ -362,7 +375,9 @@ func (t *HashTree) Mirror(r RemoteStorage) (changed bool, err error) {
 		if _, ok := current[k]; !ok {
 			doc := &HashDoc{}
 			log.Info("doc new: ", k)
-			doc.Mirror(newEntry, r)
+			if err := doc.Mirror(newEntry, r); err != nil {
+				log.Error("cannot read document ", k, ": ", err)
+			}
 
 			if doc.Deleted {
 				continue
@@ -414,6 +429,7 @@ func buildTreeFromFile(provider RemoteStorage, rootFile io.Reader, rootHash stri
 		for _, i := range items {
 			doc.ReadMetadata(i, provider)
 		}
+		doc.updateSize()
 
 		if doc.Deleted {
 			continue

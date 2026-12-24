@@ -49,7 +49,7 @@ func NewHashDoc(name, documentID string, docType common.EntryType) *HashDoc {
 	}
 }
 
-// Rehash re-calculates the hash
+// Rehash re-calculates the hash and the size
 func (d *HashDoc) Rehash() error {
 	hash, err := HashEntries(d.Files)
 	if err != nil {
@@ -57,7 +57,16 @@ func (d *HashDoc) Rehash() error {
 	}
 	log.Debug("rehash: ", d.DocumentName, " new doc hash: ", hash)
 	d.Hash = hash
+	d.updateSize()
 	return nil
+}
+
+// updateSize adds up the file sizes, the tablet (firmware 3.29) does the same
+func (d *HashDoc) updateSize() {
+	d.Size = 0
+	for _, f := range d.Files {
+		d.Size += f.Size
+	}
 }
 
 func (d *HashDoc) MetadataReader() (hash string, reader io.Reader, err error) {
@@ -74,6 +83,7 @@ func (d *HashDoc) MetadataReader() (hash string, reader io.Reader, err error) {
 	for _, f := range d.Files {
 		if f.IsMetadata() {
 			f.Hash = hash
+			f.Size = int64(len(jsn))
 			found = true
 			break
 		}
@@ -88,11 +98,6 @@ func (d *HashDoc) MetadataReader() (hash string, reader io.Reader, err error) {
 // AddFile adds an entry
 func (d *HashDoc) AddFile(e *HashEntry) error {
 	d.Files = append(d.Files, e)
-	size := int64(0)
-	for _, f := range d.Files {
-		size += f.Size
-	}
-	d.Size = size
 	return d.Rehash()
 }
 
@@ -182,13 +187,6 @@ func (d *HashDoc) readContent(hash string, r RemoteStorage) error {
 	}
 	d.PayloadType = contentFile.FileType
 
-	if len(contentFile.SizeInBytes) > 0 {
-		d.Size, err = strconv.ParseInt(contentFile.SizeInBytes, 10, 64)
-		if err != nil {
-			log.Printf("invalid SizeInBytes: %s %s %v", contentFile.SizeInBytes, hash, err)
-		}
-	}
-
 	return nil
 }
 
@@ -260,6 +258,7 @@ func (d *HashDoc) Mirror(e *HashEntry, r RemoteStorage) error {
 				}
 				currentEntry.Hash = newEntry.Hash
 			}
+			currentEntry.Size = newEntry.Size
 			head = append(head, currentEntry)
 			current[currentEntry.EntryName] = currentEntry
 		}
@@ -277,6 +276,7 @@ func (d *HashDoc) Mirror(e *HashEntry, r RemoteStorage) error {
 	}
 	sort.Slice(head, func(i, j int) bool { return head[i].EntryName < head[j].EntryName })
 	d.Files = head
+	d.updateSize()
 	return nil
 
 }
